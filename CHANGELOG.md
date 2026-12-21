@@ -1,6 +1,6 @@
 # Änderungen
 
-## Unveröffentlicht
+## 1.1.0 – 21.12.2026
 - **Assistent „Hetzner Storage Box“** unter Ziele: erzeugt einen eigenen SSH-Schlüssel und das Repository-Passwort, legt das SFTP-Ziel (Port 23) an und hinterlegt den Schlüssel auf Wunsch automatisch über einen Agent (einmalige Anmeldung mit dem Box-Passwort, das nicht gespeichert wird). Alternativ als Befehl zum Kopieren.
 - Storage Box als REST- oder S3-Ziel wird abgelehnt bzw. mit klarer Meldung statt `405 Method Not Allowed` beantwortet.
 

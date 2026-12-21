@@ -4,7 +4,7 @@
 services:
   backupbutsmart:
     # Fertiges, öffentliches Image (amd64/arm64), alternativ "build: ." verwenden, um lokal zu bauen.
-    # Empfohlen: feste Version eintragen (z. B. :1.0.0) und bewusst aktualisieren.
+    # Empfohlen: feste Version eintragen (z. B. :1.1.0) und bewusst aktualisieren.
     # :1.0 bekommt automatisch Fehlerbehebungen innerhalb von 1.0.x, :latest immer das Neueste.
     image: ghcr.io/skydog288/backupbutsmart:latest
     # build: .

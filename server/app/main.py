@@ -30,7 +30,7 @@ def _read_file(name, default=""):
 VERSION = _read_file("VERSION", "0.0.0").strip()
 # Letzte Version, in der sich der Agent geändert hat. Ältere Agents gelten als „Update verfügbar“.
 # Bei reinen Server-Updates hier NICHT erhöhen, sonst werden alle Agents unnötig als veraltet markiert.
-AGENT_CURRENT = "1.0.0"
+AGENT_CURRENT = "1.1.0"
 DOWNLOADS = os.environ.get("BBS_DOWNLOADS", os.path.join(os.path.dirname(BASE), "downloads"))
 ONLINE_SECONDS = 120
 
@@ -98,7 +98,7 @@ app.add_middleware(BumpOnChange)
 SECRET_FIELDS = {"repo_password", "ssh_key", "smb_password", "rest_password", "s3_secret_key"}
 TARGET_TYPES = {"local", "sftp", "rest", "rsync", "s3"}
 MIN_AGENT = {}   # z. B. {"s3": "1.1.0"} – Zieltypen, die einen neueren Agent brauchen
-MIN_AGENT_KIND = {}  # z. B. {"docker": "1.1.0"} – Auftragsarten, die einen neueren Agent brauchen
+MIN_AGENT_KIND = {"storagebox": "1.1.0"}  # z. B. {"docker": "1.1.0"} – Auftragsarten, die einen neueren Agent brauchen
 KINDS_TASK = {"snapshots", "ls", "restore", "check", "unlock", "verify"}
 KINDS_RESTORE_ROLE = {"snapshots", "ls", "restore"}   # darf die Rolle „Wiederherstellen“
 ROLES = {"admin": "Administrator", "restore": "Wiederherstellen", "viewer": "Nur lesen"}
@@ -531,7 +531,8 @@ def check_agent_kind(agent_id, kind):
     a = db.q1("SELECT name, version FROM agents WHERE id=?", (agent_id,))
     if need and a and _ver(a["version"]) < _ver(need):
         what = {"verify": "Der Wiederherstellungstest", "selfbackup": "Die Server-Sicherung",
-                "docker": "Die Docker-Sicherung"}.get(kind, kind)
+                "docker": "Die Docker-Sicherung",
+                "storagebox": "Das automatische Hinterlegen des SSH-Schlüssels"}.get(kind, kind)
         raise HTTPException(400, f"{what} braucht Agent ab Version {need} – „{a['name']}“ hat {a['version'] or 'unbekannt'}. "
                                  "Bitte den Installationsbefehl auf dem Rechner erneut ausführen (Update).")
 
@@ -1413,6 +1414,7 @@ def storagebox_agent_install(tid: int, body: dict = Body(...), u=Depends(require
     a = db.q1("SELECT * FROM agents WHERE id=?", (body.get("agent_id"),))
     if not a:
         raise HTTPException(400, "Agent wählen")
+    check_agent_kind(a["id"], "storagebox")
     pw = body.get("password") or ""
     if not pw:
         raise HTTPException(400, "Passwort der Storage Box fehlt")

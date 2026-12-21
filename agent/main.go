@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-var Version = "1.0.0" // wird beim Docker-Build aus der Datei VERSION gesetzt
+var Version = "1.1.0" // wird beim Docker-Build aus der Datei VERSION gesetzt
 
 type Config struct {
 	ServerURL   string `json:"server_url"`
