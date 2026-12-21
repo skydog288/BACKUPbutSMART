@@ -505,7 +505,7 @@ const S3_PRESETS = [
 const TYPE_SHORT = { s3: "Hetzner Object Storage, Backblaze B2, AWS, MinIO – restic", local: "SMB/NFS-Freigabe oder lokaler Pfad – restic", sftp: "SSH/SCP auf Server, NAS, Offsite, Storage Box – restic", rest: "restic REST-Server (z. B. Docker auf NAS)", rsync: "Versionierte Kopie per rsync/SSH – Linux und macOS" };
 const TYPE_INFO = {
   local: "Repository auf NAS-Freigabe (SMB/NFS) oder lokalem Pfad. Dedupliziert + verschlüsselt (restic).",
-  sftp: "Repository per SSH/SFTP (SCP-Weg) auf Linux-Server, NAS oder Offsite-Rechner. Dedupliziert + verschlüsselt. Hetzner Storage Box: Host uXXXXX.your-storagebox.de, Port 23, Benutzer uXXXXX, SSH-Schlüssel in der Storage Box hinterlegen.",
+  sftp: "Repository per SSH/SFTP (SCP-Weg) auf Linux-Server, NAS oder Offsite-Rechner. Dedupliziert + verschlüsselt. Hetzner Storage Box: am einfachsten über den Assistenten „📦 Hetzner Storage Box“ (erzeugt und hinterlegt den SSH-Schlüssel).",
   s3: "Repository in einem S3-kompatiblen Bucket in der Cloud – ideal als dritte Kopie außer Haus (3-2-1-Regel). Dedupliziert + verschlüsselt: der Anbieter sieht nur verschlüsselte Blöcke. Der Bucket wird beim ersten Test angelegt, falls der Schlüssel das darf – sonst vorher beim Anbieter anlegen.",
   rest: "restic REST-Server (z. B. als Docker auf der NAS). Schnellste Variante. Dedupliziert + verschlüsselt. Nicht für die Hetzner Storage Box – dort „SFTP / SSH“ wählen.",
   rsync: "Versionierte Spiegelung per rsync über SSH. Nur Änderungen belegen Platz (Hardlinks). Lesbar ohne Tools, nicht verschlüsselt. Nur Linux- und macOS-Agents.",
@@ -515,7 +515,7 @@ pages.targets = async () => {
   const main = $("#main");
   const [list, agents] = await Promise.all([api("/api/targets"), api("/api/agents")]);
   main.innerHTML = `<div class="head"><div><h1>Ziele</h1><div class="sub">Wohin gesichert wird: NAS, SFTP/SSH, REST-Server oder rsync</div></div>
-    <div class="actions"><button class="btn" id="addRS">⚡ REST-Server einrichten</button><button class="btn primary" id="addT">+ Ziel anlegen</button></div></div>
+    <div class="actions"><button class="btn" id="addSB">📦 Hetzner Storage Box</button><button class="btn" id="addRS">⚡ REST-Server einrichten</button><button class="btn primary" id="addT">+ Ziel anlegen</button></div></div>
     <div class="tbl-wrap">${list.length ? `<table><thead><tr><th>Name</th><th>Typ</th><th>Adresse</th><th>Verschlüsselt</th><th>Jobs</th><th></th></tr></thead><tbody>
     ${list.map((t) => {
       const c = t.config; const addr = t.type === "rest" ? c.url : t.type === "local" ? c.path : t.type === "s3" ? `${c.s3_endpoint}/${c.s3_bucket}${c.s3_prefix ? "/" + c.s3_prefix : ""}` : `${c.user ? c.user + "@" : ""}${c.host || "lokal"}:${c.path}`;
@@ -525,6 +525,7 @@ pages.targets = async () => {
     }).join("")}</tbody></table>` : `<div class="empty">Noch kein Ziel. Lege zuerst ein Ziel an (z. B. deine NAS).</div>`}</div>`;
   $("#addT").onclick = () => editTarget(null);
   $("#addRS").onclick = () => restServerWizard(agents);
+  $("#addSB").onclick = () => storageBoxWizard(agents);
   $$("[data-edit]").forEach((b) => b.onclick = () => editTarget(list.find((t) => t.id == b.dataset.edit)));
   $$("[data-del]").forEach((b) => b.onclick = async () => {
     const t = list.find((x) => x.id == b.dataset.del);
@@ -540,6 +541,51 @@ pages.targets = async () => {
     $("#go", body).onclick = async () => { const r = await api(`/api/targets/${b.dataset.test}/test`, { method: "POST", body: { agent_id: +$("#ta").value } }); showRun(r.run_id); };
   });
 };
+
+function storageBoxWizard(agents) {
+  const body = modal("Hetzner Storage Box als Ziel einrichten", `<form class="form" id="sbf">
+    <p class="muted" style="margin:0">Legt ein verschlüsseltes restic-Ziel auf deiner Storage Box an (SFTP über Port 23). Ein eigener SSH-Schlüssel und das Repository-Passwort werden automatisch erzeugt.</p>
+    <fieldset><legend>Vorher in der Hetzner Console (Storage Box → Einstellungen)</legend>
+      <ul style="margin:0;padding-left:18px"><li><b>SSH-Support</b> aktivieren</li><li><b>Externe Erreichbarkeit</b> aktivieren (sonst nur aus dem Hetzner-Netz erreichbar)</li>
+      <li>Unterkonto: dort ebenfalls SSH-Support und externe Erreichbarkeit einschalten</li></ul></fieldset>
+    <div class="row"><label>Name des Ziels<input name="name" required placeholder="z. B. Storage Box Offsite"></label>
+      <label>Benutzer der Storage Box<input name="user" required placeholder="u123456 oder u123456-sub1" pattern="[uU][0-9]{3,}(-sub[0-9]+)?" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore></label></div>
+    <label>Ordner auf der Storage Box<input name="path" value="/home/backupbutsmart"></label>
+    <span class="hint">Host wird automatisch <code>&lt;benutzer&gt;.your-storagebox.de</code>. Der Ordner wird beim ersten Lauf angelegt. Für mehrere Rechner reicht ein Ziel – restic trennt die Sicherungen nach Rechnername.</span>
+    <div class="err" id="sberr"></div>
+    <div class="foot"><button type="button" class="btn" onclick="closeModal()">Abbrechen</button><button class="btn primary">Schlüssel erzeugen &amp; Ziel anlegen</button></div></form>`, true);
+  $("#sbf", body).onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    let r;
+    try { r = await api("/api/storagebox-setups", { method: "POST", body: { name: f.name.value, user: f.user.value, path: f.path.value } }); }
+    catch (err) { $("#sberr", body).textContent = err.message; return; }
+    const online = agents.filter((a) => a.online);
+    const b2 = modal("SSH-Schlüssel in der Storage Box hinterlegen", `
+      <p>✅ Ziel <b>${esc(f.name.value)}</b> wurde angelegt (<code>${esc(r.user)}@${esc(r.host)}:${esc(r.path)}</code>, Port 23). Jetzt den öffentlichen Schlüssel in der Storage Box hinterlegen – eine der drei Varianten:</p>
+      <fieldset class="form" style="margin-bottom:12px"><legend>A · Automatisch über einen Agent (empfohlen)</legend>
+        ${online.length ? `<div class="row"><label>Agent<select id="sbAgent">${online.map((a) => `<option value="${a.id}">${esc(a.name)} (${osName(a.os)})</option>`).join("")}</select></label>
+          <label>Passwort der Storage Box<input id="sbPw" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore></label></div>
+          <span class="hint">Der Agent meldet sich einmalig mit dem Passwort an, hinterlegt den Schlüssel und legt das Repository an. Das Passwort wird nicht gespeichert. Vergessen? In der Hetzner Console unter „Passwort zurücksetzen“.</span>
+          <button type="button" class="btn primary" id="sbGo" style="justify-self:start">Schlüssel hinterlegen &amp; Repository anlegen</button>`
+          : `<span class="muted">Kein Agent online – Variante B oder C nutzen.</span>`}
+      </fieldset>
+      <fieldset style="margin-bottom:12px"><legend>B · Befehl auf einem beliebigen Rechner ausführen (Linux, macOS, Windows-PowerShell)</legend>${copyBtn(r.command)}
+        <span class="hint">Fragt einmal nach dem Passwort der Storage Box. Danach das Ziel unter „Ziele“ mit <b>Testen</b> prüfen – dabei wird das Repository angelegt.</span></fieldset>
+      <fieldset style="margin-bottom:12px"><legend>C · Öffentlichen Schlüssel von Hand eintragen</legend>${copyBtn(r.pubkey)}
+        <span class="hint">z. B. beim Anlegen einer neuen Storage Box in der Hetzner Console als SSH-Key angeben, oder per SFTP an <code>.ssh/authorized_keys</code> der Storage Box anhängen.</span></fieldset>
+      <fieldset><legend>Repository-Passwort – bitte in Bitwarden speichern</legend>
+        <table><tr><td class="muted"><b>Repository-Passwort</b></td><td class="mono">${esc(r.repo_password)} <button class="btn sm" data-copy="${esc(r.repo_password)}">Kopieren</button></td></tr></table>
+        <span class="hint">⚠️ Ohne das Repository-Passwort sind die Backups nicht wiederherstellbar. Es wird nur jetzt angezeigt (und steht im Notfall-Kit) – vor Variante A kopieren.</span></fieldset>
+      <div class="foot"><button class="btn" onclick="closeModal();pages.targets()">Fertig</button></div>`, true);
+    const go = $("#sbGo", b2);
+    if (go) go.onclick = async () => {
+      const pw = $("#sbPw", b2).value;
+      if (!pw) return toast("Bitte das Passwort der Storage Box eingeben", true);
+      try { const t = await api(`/api/storagebox-setups/${r.target_id}/agent-install`, { method: "POST", body: { agent_id: +$("#sbAgent", b2).value, password: pw } }); $("#sbPw", b2).value = ""; showRun(t.run_id); }
+      catch (err) { toast(err.message, true); }
+    };
+  };
+}
 
 function restServerWizard(agents) {
   const body = modal("restic REST-Server einrichten", `<form class="form" id="rsf">

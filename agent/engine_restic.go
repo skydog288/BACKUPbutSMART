@@ -116,7 +116,7 @@ func (e *ResticEngine) prepare(ctx context.Context) error {
 }
 
 const storageBoxHint = "Die Hetzner Storage Box ist weder ein restic REST-Server noch S3 (dort läuft nur WebDAV, daher HTTP 405). " +
-	"Ziel bearbeiten und Zieltyp „SFTP / SSH“ wählen: Host uXXXXX.your-storagebox.de, Port 23, Benutzer uXXXXX, Pfad z. B. /home/backup, SSH-Schlüssel in der Storage Box hinterlegen"
+	"Ziel bearbeiten und Zieltyp „SFTP / SSH“ wählen: Host uXXXXX.your-storagebox.de, Port 23, Benutzer uXXXXX, SSH-Schlüssel hinterlegen – am einfachsten mit dem Assistenten „Hetzner Storage Box“ unter Ziele"
 
 func isStorageBox(s string) bool {
 	return strings.Contains(strings.ToLower(s), "your-storagebox.de")

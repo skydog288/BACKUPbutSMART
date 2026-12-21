@@ -337,6 +337,16 @@ func (ag *Agent) execute(run Run) {
 		rep.Finish("success", nil)
 		return
 	}
+	if run.Kind == "storagebox_key" {
+		if err := storageBoxInstallKey(ctx, ag, rep, run.Target, strParam(run.Params, "pubkey"), strParam(run.Params, "password")); err != nil {
+			rep.Logf("FEHLER: %v", err)
+			rep.Finish("failed", nil)
+			return
+		}
+		rep.Logf("Storage Box eingerichtet – das Ziel ist bereit.")
+		rep.Finish("success", nil)
+		return
+	}
 	if run.Target == nil {
 		rep.Logf("FEHLER: kein Ziel übermittelt")
 		rep.Finish("failed", nil)
@@ -534,6 +544,9 @@ Option für alle Befehle: -config PFAD (Standard: %s)
 }
 
 func main() {
+	if askpassMain() {
+		return
+	}
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(1)

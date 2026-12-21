@@ -477,7 +477,7 @@ def tokens_delete(tid: int, u=Depends(require_admin)):
 # ---------------------------------------------------------------- Ziele
 STORAGEBOX_HINT = ("Die Hetzner Storage Box ist weder ein restic REST-Server noch S3 (dort läuft nur WebDAV, daher HTTP 405). "
                    "Bitte Zieltyp „SFTP / SSH“ wählen: Host uXXXXX.your-storagebox.de, Port 23, Benutzer uXXXXX, "
-                   "Pfad z. B. /home/backup, SSH-Schlüssel in der Storage Box hinterlegen.")
+                   "SSH-Schlüssel in der Storage Box hinterlegen – am einfachsten mit dem Assistenten „Hetzner Storage Box“ unter Ziele.")
 
 
 def _target_cfg(body, existing=None):
@@ -494,6 +494,10 @@ def _target_cfg(body, existing=None):
             cfg[k] = security.encrypt(v) if v else old.get(k, "")
         else:
             cfg[k] = v.strip() if isinstance(v, str) else v
+    if existing and existing["type"] == ttype:
+        for k in ("ssh_pubkey", "storagebox"):  # vom Storage-Box-Assistenten, nicht im Formular
+            if k in old and k not in cfg:
+                cfg[k] = old[k]
     if ttype != "rsync" and not cfg.get("repo_password"):
         raise HTTPException(400, "Ein Repository-Passwort ist Pflicht (verschlüsselt die Backups).")
     if ttype in ("local", "rsync") and not cfg.get("path"):
@@ -1142,6 +1146,9 @@ def effective_options(opts):
 
 def _payload(r, agent):
     out = {"id": r["id"], "kind": r["kind"], "params": j(r["params"], {}), "agent_name": agent["name"]}
+    if "password_enc" in out["params"]:
+        out["params"]["password"] = security.decrypt(out["params"].pop("password_enc"))
+        db.x("UPDATE runs SET params=json_remove(params,'$.password_enc') WHERE id=?", (r["id"],))
     if r["job_id"]:
         jb = db.q1("SELECT * FROM jobs WHERE id=?", (r["job_id"],))
         if jb:
@@ -1353,6 +1360,65 @@ def restserver_agent_install(token: str, body: dict = Body(...), u=Depends(requi
     if a["os"] != "linux":
         raise HTTPException(400, "Die automatische Installation geht nur auf Linux-Agents")
     rid = scheduler.enqueue("install_restserver", a["id"], None, None, {"token": token})
+    return {"run_id": rid}
+
+
+# ---------------------------------------------------------------- Hetzner Storage Box einrichten
+SB_USER_RE = re.compile(r"^u\d{3,}(-sub\d+)?$")
+SB_PATH_RE = re.compile(r"^/[A-Za-z0-9._/-]+$")
+
+
+def _ssh_keypair(comment):
+    """Neues ed25519-Schlüsselpaar im OpenSSH-Format (privat ohne Passphrase, öffentlich als authorized_keys-Zeile)."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    k = Ed25519PrivateKey.generate()
+    priv = k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+                           serialization.NoEncryption()).decode()
+    pub = k.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode()
+    return priv, f"{pub} {comment}"
+
+
+@app.post("/api/storagebox-setups")
+def storagebox_setup(body: dict = Body(...), u=Depends(require_admin)):
+    """Legt ein SFTP-Ziel für eine Hetzner Storage Box an: SSH-Schlüssel und Repository-Passwort werden erzeugt."""
+    name = (body.get("name") or "").strip()
+    user = (body.get("user") or "").strip().lower()
+    path = "/" + (body.get("path") or "/home/backupbutsmart").strip().strip("/")
+    if not name:
+        raise HTTPException(400, "Name ist Pflicht")
+    if not SB_USER_RE.match(user):
+        raise HTTPException(400, "Benutzer ungültig – Format uXXXXX oder für Unterkonten uXXXXX-subN (steht in der Hetzner Console bei der Storage Box)")
+    if not SB_PATH_RE.match(path) or ".." in path:
+        raise HTTPException(400, "Pfad ungültig (z. B. /home/backupbutsmart, ohne Leerzeichen)")
+    host = f"{user}.your-storagebox.de"
+    priv, pub = _ssh_keypair(f"backupbutsmart-{re.sub(r'[^A-Za-z0-9._-]', '-', name)[:40]}")
+    repo_pw = security.new_token(24)
+    cfg = {"host": host, "port": "23", "user": user, "path": path, "ssh_key": security.encrypt(priv),
+           "ssh_pubkey": pub, "storagebox": True, "repo_password": security.encrypt(repo_pw)}
+    tid = db.x("INSERT INTO targets(name,type,config,created) VALUES(?,?,?,?)",
+               (name, "sftp", json.dumps(cfg), db.now()))
+    cmd = f"echo '{pub}' | ssh -p 23 {user}@{host} install-ssh-key"
+    return {"target_id": tid, "host": host, "user": user, "path": path, "pubkey": pub, "command": cmd,
+            "repo_password": repo_pw}
+
+
+@app.post("/api/storagebox-setups/{tid}/agent-install")
+def storagebox_agent_install(tid: int, body: dict = Body(...), u=Depends(require_admin)):
+    """Hinterlegt den öffentlichen Schlüssel über einen Agent (einmalig mit dem Storage-Box-Passwort) und legt das Repository an."""
+    t = db.q1("SELECT * FROM targets WHERE id=? AND type='sftp'", (tid,))
+    cfg = j(t["config"], {}) if t else {}
+    if not cfg.get("storagebox") or not cfg.get("ssh_pubkey"):
+        raise HTTPException(404, "Kein mit dem Assistenten angelegtes Storage-Box-Ziel")
+    a = db.q1("SELECT * FROM agents WHERE id=?", (body.get("agent_id"),))
+    if not a:
+        raise HTTPException(400, "Agent wählen")
+    pw = body.get("password") or ""
+    if not pw:
+        raise HTTPException(400, "Passwort der Storage Box fehlt")
+    # Das Passwort liegt nur verschlüsselt im Auftrag und wird bei der Übergabe an den Agent entfernt.
+    rid = scheduler.enqueue("storagebox_key", a["id"], None, tid,
+                            {"pubkey": cfg["ssh_pubkey"], "password_enc": security.encrypt(pw)})
     return {"run_id": rid}
 
 
