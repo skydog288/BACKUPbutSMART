@@ -507,7 +507,7 @@ const TYPE_INFO = {
   local: "Repository auf NAS-Freigabe (SMB/NFS) oder lokalem Pfad. Dedupliziert + verschlüsselt (restic).",
   sftp: "Repository per SSH/SFTP (SCP-Weg) auf Linux-Server, NAS oder Offsite-Rechner. Dedupliziert + verschlüsselt. Hetzner Storage Box: Host uXXXXX.your-storagebox.de, Port 23, Benutzer uXXXXX, SSH-Schlüssel in der Storage Box hinterlegen.",
   s3: "Repository in einem S3-kompatiblen Bucket in der Cloud – ideal als dritte Kopie außer Haus (3-2-1-Regel). Dedupliziert + verschlüsselt: der Anbieter sieht nur verschlüsselte Blöcke. Der Bucket wird beim ersten Test angelegt, falls der Schlüssel das darf – sonst vorher beim Anbieter anlegen.",
-  rest: "restic REST-Server (z. B. als Docker auf der NAS). Schnellste Variante. Dedupliziert + verschlüsselt.",
+  rest: "restic REST-Server (z. B. als Docker auf der NAS). Schnellste Variante. Dedupliziert + verschlüsselt. Nicht für die Hetzner Storage Box – dort „SFTP / SSH“ wählen.",
   rsync: "Versionierte Spiegelung per rsync über SSH. Nur Änderungen belegen Platz (Hardlinks). Lesbar ohne Tools, nicht verschlüsselt. Nur Linux- und macOS-Agents.",
 };
 

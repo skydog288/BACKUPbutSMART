@@ -37,6 +37,9 @@ func (e *ResticEngine) prepare(ctx context.Context) error {
 	cache := filepath.Join(e.ag.cfg.DataDir, "cache")
 	e.env = []string{"RESTIC_PASSWORD=" + e.t.RepoPassword, "RESTIC_CACHE_DIR=" + cache}
 	e.pre = []string{}
+	if (e.t.Type == "rest" && isStorageBox(e.t.URL)) || (e.t.Type == "s3" && isStorageBox(e.t.S3Endpoint)) {
+		return fmt.Errorf(storageBoxHint)
+	}
 	var repo string
 	switch e.t.Type {
 	case "local":
@@ -112,6 +115,13 @@ func (e *ResticEngine) prepare(ctx context.Context) error {
 	return nil
 }
 
+const storageBoxHint = "Die Hetzner Storage Box ist weder ein restic REST-Server noch S3 (dort läuft nur WebDAV, daher HTTP 405). " +
+	"Ziel bearbeiten und Zieltyp „SFTP / SSH“ wählen: Host uXXXXX.your-storagebox.de, Port 23, Benutzer uXXXXX, Pfad z. B. /home/backup, SSH-Schlüssel in der Storage Box hinterlegen"
+
+func isStorageBox(s string) bool {
+	return strings.Contains(strings.ToLower(s), "your-storagebox.de")
+}
+
 func quoteArg(s string) string {
 	if strings.ContainsAny(s, " \t") {
 		return `"` + s + `"`
@@ -161,6 +171,10 @@ func (e *ResticEngine) ensureRepo(ctx context.Context) error {
 	if err != nil {
 		if l := strings.ToLower(out); e.t.Type == "rest" && (strings.Contains(l, "401") || strings.Contains(l, "unauthorized")) {
 			return fmt.Errorf("Repository anlegen fehlgeschlagen: REST-Server lehnt die Anmeldung ab (HTTP 401). Benutzer/Passwort im Ziel passen nicht zur .htpasswd – Ziel bearbeiten und REST-Passwort neu eintragen oder den Assistenten erneut ausführen")
+		}
+		if l := strings.ToLower(out); (e.t.Type == "rest" || e.t.Type == "s3") && strings.Contains(l, "405") && strings.Contains(l, "method not allowed") {
+			return fmt.Errorf("Repository anlegen fehlgeschlagen (HTTP 405): Unter dieser Adresse läuft kein restic REST-Server bzw. kein S3, sondern vermutlich WebDAV. " +
+				"Hetzner Storage Box: Zieltyp „SFTP / SSH“ verwenden (Port 23, Benutzer uXXXXX, SSH-Schlüssel hinterlegen)")
 		}
 		return fmt.Errorf("Repository anlegen fehlgeschlagen: %s", lastLines(out, 5))
 	}
