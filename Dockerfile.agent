@@ -1,0 +1,15 @@
+# BACKUPbutSMART Agent als Container – für Docker-Hosts wie NAS-Systeme (Ugreen, Synology, Unraid …)
+FROM golang:1.26-alpine AS build
+WORKDIR /src
+COPY agent/ .
+COPY VERSION /VERSION
+RUN V=$(cat /VERSION) && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=$V" -o /out/bbs-agent .
+
+FROM alpine:3.25
+RUN apk add --no-cache restic rsync openssh-client ca-certificates tzdata
+COPY --from=build /out/bbs-agent /usr/local/bin/bbs-agent
+COPY agent/docker/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+ENV TZ=Europe/Berlin BBS_DATA_DIR=/data BBS_CONFIG=/data/agent.json
+VOLUME /data
+ENTRYPOINT ["/entrypoint.sh"]

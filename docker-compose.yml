@@ -1,0 +1,48 @@
+# BACKUPbutSMART – Server
+# Start:  docker compose up -d   →  http://<host>:8080
+# Erstes Admin-Passwort: unten setzen ODER im Log nachsehen (docker compose logs backupbutsmart)
+services:
+  backupbutsmart:
+    # Fertiges, öffentliches Image (amd64/arm64), alternativ "build: ." verwenden, um lokal zu bauen.
+    # Empfohlen: feste Version eintragen (z. B. :1.0.0) und bewusst aktualisieren.
+    # :1.0 bekommt automatisch Fehlerbehebungen innerhalb von 1.0.x, :latest immer das Neueste.
+    image: ghcr.io/skydog288/backupbutsmart:latest
+    # build: .
+    container_name: backupbutsmart
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Europe/Berlin
+      BBS_ADMIN_USER: admin
+      BBS_ADMIN_PASSWORD: "BitteAendern!2026"   # nur beim allerersten Start verwendet
+      # BBS_COOKIE_SECURE: "1"                  # setzen, wenn nur noch per HTTPS (Reverse Proxy) erreichbar
+      # BBS_ACCESS_LOG: "quiet"                 # quiet (Standard) | full (alles) | errors (nur Fehler)
+    volumes:
+      - bbs-data:/data
+    # --- Optional: eigene LAN-IP wie bei deinen anderen Diensten (macvlan) ---
+    # networks:
+    #   lan:
+    #     ipv4_address: 192.168.1.50
+
+  # --- Optional: restic REST-Server als schnelles Backup-Ziel (z. B. direkt auf der NAS) ---
+  # Start mit: docker compose --profile restserver up -d
+  # Benutzer anlegen: docker exec -it bbs-restserver create_user backup
+  restserver:
+    profiles: ["restserver"]
+    image: restic/rest-server:latest
+    container_name: bbs-restserver
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      OPTIONS: "--prometheus --append-only=false"
+    volumes:
+      - /volume1/backup/restic:/data   # Pfad auf der NAS anpassen
+
+volumes:
+  bbs-data:
+
+# networks:
+#   lan:
+#     external: true      # vorhandenes macvlan-Netz verwenden

@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BACKUPbutSMART – deduplizierte Backups für Linux, Windows und macOS | ITbutSMART</title>
+<meta name="description" content="BACKUPbutSMART: selbst gehostete, deduplizierte und verschlüsselte Backups für Linux, Windows und macOS mit WebUI. Sicherung auf NAS, SFTP, restic REST-Server oder per rsync.">
+<meta property="og:title" content="BACKUPbutSMART">
+<meta property="og:description" content="Selbst gehostete Backups für Linux, Windows und macOS, die nur sichern, was sich geändert hat.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>
+@font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+:root {
+  --deep: #0D1828; --navy: #1F3A5F; --panel: #13233A; --line: #24395A;
+  --orange: #F28C28; --ice: #8FB8E8; --text: #E8EEF7; --muted: #9DB0CA;
+  --ok: #4CC38A; --radius: 6px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; animation: none !important; } }
+body {
+  margin: 0; color: var(--text); font: 17px/1.6 Inter, system-ui, sans-serif; font-feature-settings: "cv11", "ss01";
+  background:
+    radial-gradient(900px 520px at 85% -8%, rgba(242,140,40,.16), transparent 62%),
+    radial-gradient(800px 600px at -10% 30%, rgba(143,184,232,.10), transparent 60%),
+    linear-gradient(rgba(143,184,232,.045) 1px, transparent 1px) 0 0 / 40px 40px,
+    linear-gradient(90deg, rgba(143,184,232,.045) 1px, transparent 1px) 0 0 / 40px 40px,
+    var(--deep);
+  background-attachment: fixed, fixed, scroll, scroll, scroll;
+}
+a { color: var(--ice); text-underline-offset: 3px; }
+a:hover { color: #fff; }
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; border-radius: 3px; }
+code, pre, .mono { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: .86em; }
+.wrap { width: min(1160px, 100% - 48px); margin: 0 auto; }
+
+/* Wortmarke nach ITbutSMART-CI: Präfix und SMART orange, „but“ klein in Eisblau */
+.wm { font-weight: 850; letter-spacing: -.01em; color: var(--orange); white-space: nowrap; text-decoration: none; }
+.wm b { font-weight: 850; }
+.wm .but { color: var(--ice); font-weight: 500; font-size: .62em; margin: 0 .06em; position: relative; top: -.02em; }
+
+header { position: sticky; top: 0; z-index: 10; background: rgba(13,24,40,.82); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(36,57,90,.7); }
+.bar { display: flex; align-items: center; gap: 28px; height: 64px; }
+.bar .wm { font-size: 21px; }
+.bar nav { display: flex; gap: 22px; margin-left: auto; font-size: 15px; }
+.bar nav a { color: var(--muted); text-decoration: none; }
+.bar nav a:hover { color: var(--text); }
+.bar .home { font-size: 14px; color: var(--muted); text-decoration: none; padding-left: 22px; border-left: 1px solid var(--line); }
+.bar .home .wm { font-size: 15px; }
+@media (max-width: 820px) { .bar nav { display: none; } .bar .home { margin-left: auto; } }
+
+/* Hero */
+.hero { display: grid; grid-template-columns: 1fr 1.05fr; gap: 56px; align-items: center; padding: 84px 0 72px; }
+.hero h1 { font-size: clamp(38px, 5.4vw, 64px); line-height: 1.04; letter-spacing: -.035em; font-weight: 800; margin: 0 0 22px; }
+.hero h1 .wm { display: block; font-size: .5em; letter-spacing: -.01em; margin-bottom: 18px; }
+.hero p.lead { font-size: 19px; color: var(--muted); max-width: 34em; margin: 0 0 32px; }
+.cta { display: flex; gap: 12px; flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; gap: 9px; padding: 12px 20px; border-radius: var(--radius); font: 600 15.5px Inter, sans-serif; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--panel); cursor: pointer; }
+.btn:hover { border-color: var(--ice); color: #fff; }
+.btn.primary { background: var(--orange); border-color: var(--orange); color: #1a0e02; }
+.btn.primary:hover { background: #ffa04a; color: #1a0e02; }
+.btn svg { width: 18px; height: 18px; }
+.facts { display: flex; gap: 10px 22px; flex-wrap: wrap; margin-top: 34px; color: var(--muted); font-size: 14.5px; }
+.facts span { display: flex; align-items: center; gap: 8px; }
+.facts svg { width: 17px; height: 17px; color: var(--ice); }
+.hero > *, .dl > *, .steps > li > * { min-width: 0; }
+@media (max-width: 960px) { .hero { grid-template-columns: 1fr; gap: 40px; padding-top: 56px; } }
+@media (max-width: 560px) { .bar .home .t { display: none; } .viz { padding: 16px 14px; } .vrow { grid-template-columns: 22px 1fr 62px; gap: 8px; } .vc { gap: 2px; } .total { margin-left: 0; } }
+
+/* Visualisierung: eine Woche Backups, Block für Block */
+.viz { background: linear-gradient(180deg, rgba(31,58,95,.55), rgba(19,35,58,.75)); border: 1px solid var(--line); border-radius: 10px; padding: 22px 22px 18px; }
+.viz h2 { font-size: 15px; font-weight: 650; margin: 0 0 4px; }
+.viz .sub { font-size: 13.5px; color: var(--muted); margin: 0 0 16px; }
+.vrow { display: grid; grid-template-columns: 26px 1fr 74px; gap: 12px; align-items: center; margin: 7px 0; }
+.vd { font-size: 13px; color: var(--muted); }
+.vs { font: 12.5px "JetBrains Mono", monospace; color: var(--muted); text-align: right; white-space: nowrap; }
+.vrow:first-child .vs { color: var(--ice); }
+.vc { display: grid; grid-template-columns: repeat(28, 1fr); gap: 3px; }
+.c { display: block; aspect-ratio: 1; border-radius: 2px; }
+.c.b { background: var(--ice); opacity: .85; }
+.c.s { border: 1px solid rgba(143,184,232,.32); }
+.c.n { background: var(--orange); box-shadow: 0 0 10px rgba(242,140,40,.55); }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; }
+.total { margin-left: auto; color: var(--text); }
+.total b { color: var(--orange); }
+
+/* Abschnitte */
+section { padding: 84px 0; }
+section.alt { background: rgba(19,35,58,.55); border-block: 1px solid rgba(36,57,90,.7); }
+.sh { max-width: 720px; margin-bottom: 44px; }
+.sh h2 { font-size: clamp(28px, 3.4vw, 38px); line-height: 1.15; letter-spacing: -.025em; margin: 0 0 14px; font-weight: 780; }
+.sh p { color: var(--muted); margin: 0; font-size: 18px; }
+
+/* Ablauf-Diagramm */
+.flow { display: grid; grid-template-columns: 1fr 64px 1fr 64px 1fr; align-items: stretch; }
+.node { border: 1px solid var(--line); border-radius: 10px; padding: 22px; background: var(--panel); }
+.node.main { border-color: rgba(242,140,40,.6); box-shadow: 0 0 0 1px rgba(242,140,40,.12), 0 20px 50px -20px rgba(242,140,40,.35); }
+.node h3 { margin: 10px 0 6px; font-size: 18px; }
+.node p { margin: 0; color: var(--muted); font-size: 15px; }
+.node ul { margin: 12px 0 0; padding: 0; list-style: none; font-size: 14.5px; }
+.node li { padding: 4px 0; border-top: 1px dashed rgba(36,57,90,.9); }
+.node li:first-child { border-top: 0; }
+.ico { width: 34px; height: 34px; color: var(--ice); }
+.node.main .ico { color: var(--orange); }
+.arrow { display: flex; flex-direction: column; justify-content: center; align-items: center; color: var(--muted); font-size: 12px; text-align: center; gap: 6px; }
+.arrow svg { width: 40px; color: var(--ice); }
+@media (max-width: 960px) { .flow { grid-template-columns: 1fr; } .arrow { padding: 10px 0; } .arrow svg { transform: rotate(90deg); } }
+
+/* Funktionen */
+.feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1px solid var(--line); }
+.f { padding: 28px 28px 30px 0; border-bottom: 1px solid var(--line); }
+.f:not(:nth-child(3n+1)) { padding-left: 28px; border-left: 1px solid var(--line); }
+.f svg { width: 28px; height: 28px; color: var(--orange); }
+.f h3 { font-size: 17.5px; margin: 12px 0 6px; letter-spacing: -.01em; }
+.f p { margin: 0; color: var(--muted); font-size: 15.5px; }
+@media (max-width: 960px) { .feat { grid-template-columns: 1fr 1fr; } .f, .f:not(:nth-child(3n+1)) { padding: 24px 22px 26px 0; border-left: 0; } .f:nth-child(2n) { padding-left: 22px; border-left: 1px solid var(--line); } }
+@media (max-width: 620px) { .feat { grid-template-columns: 1fr; } .f:nth-child(2n) { padding-left: 0; border-left: 0; } }
+
+/* Tabelle */
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; min-width: 720px; }
+th, td { padding: 14px 18px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 650; color: var(--muted); font-size: 14px; background: rgba(31,58,95,.45); }
+tr:last-child td { border-bottom: 0; }
+td.y { color: var(--ok); } td.n { color: var(--muted); }
+td small { display: block; color: var(--muted); font-size: 13px; }
+.note { color: var(--muted); font-size: 15px; margin-top: 18px; max-width: 760px; }
+
+/* Installation */
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: s; display: grid; gap: 18px; }
+.steps > li { counter-increment: s; display: grid; grid-template-columns: 54px 1fr; gap: 20px; }
+.steps > li::before { content: counter(s); width: 54px; height: 54px; border-radius: 50%; border: 1px solid rgba(242,140,40,.6); color: var(--orange); display: grid; place-items: center; font-weight: 750; font-size: 20px; background: rgba(242,140,40,.07); }
+.step { padding-bottom: 26px; border-bottom: 1px solid var(--line); min-width: 0; }
+.steps > li:last-child .step { border-bottom: 0; }
+.step h3 { margin: 12px 0 8px; font-size: 20px; letter-spacing: -.015em; }
+.step p { margin: 0 0 12px; color: var(--muted); max-width: 46em; }
+.term { position: relative; background: #07111F; border: 1px solid var(--line); border-radius: 8px; margin: 10px 0 8px; }
+.term pre { margin: 0; padding: 16px 92px 16px 18px; overflow-x: auto; color: #D7E3F4; line-height: 1.55; }
+.term .p { color: var(--orange); user-select: none; }
+.term .k { color: var(--muted); }
+.copy { position: absolute; top: 10px; right: 10px; font: 600 12.5px Inter, sans-serif; color: var(--text); background: var(--navy); border: 1px solid var(--line); border-radius: 5px; padding: 5px 10px; cursor: pointer; }
+.copy:hover { border-color: var(--ice); }
+.tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; margin-top: 4px; }
+.tabs button { font: 600 14px Inter, sans-serif; color: var(--muted); background: transparent; border: 0; padding: 8px 16px; cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--navy); color: var(--text); }
+.hint { font-size: 14px; color: var(--muted); }
+.hint b { color: var(--text); font-weight: 600; }
+.warn { border-left: 3px solid var(--orange); background: rgba(242,140,40,.08); padding: 12px 16px; border-radius: 0 6px 6px 0; font-size: 15px; margin-top: 12px; max-width: 46em; }
+
+/* Download */
+.dl { display: grid; grid-template-columns: 1.2fr 1fr; gap: 28px; align-items: start; }
+.dlbox { border: 1px solid rgba(242,140,40,.55); border-radius: 10px; padding: 28px; background: linear-gradient(160deg, rgba(242,140,40,.09), rgba(19,35,58,.9) 55%); }
+.dlbox h3 { margin: 0 0 8px; font-size: 22px; letter-spacing: -.015em; }
+.dlbox p { color: var(--muted); margin: 0 0 18px; }
+.dlbox .cta { margin-top: 18px; }
+.req { border: 1px solid var(--line); border-radius: 10px; padding: 24px 26px; background: var(--panel); }
+.req h3 { margin: 0 0 12px; font-size: 17px; }
+.req dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 9px 18px; font-size: 15px; }
+.req dt { color: var(--muted); }
+.req dd { margin: 0; }
+@media (max-width: 900px) { .dl { grid-template-columns: 1fr; } }
+
+/* FAQ */
+.faq { max-width: 820px; }
+details { border-bottom: 1px solid var(--line); }
+summary { cursor: pointer; padding: 18px 0; font-weight: 650; font-size: 17.5px; list-style: none; display: flex; justify-content: space-between; gap: 20px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; color: var(--orange); font-size: 22px; line-height: 1; }
+details[open] summary::after { content: "–"; }
+details p { margin: 0 0 18px; color: var(--muted); max-width: 46em; }
+
+footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: 14px; }
+.fbar { display: flex; gap: 24px; flex-wrap: wrap; align-items: center; }
+.fbar .wm { font-size: 17px; }
+.fbar .links { margin-left: auto; display: flex; gap: 20px; flex-wrap: wrap; }
+.fbar a { color: var(--muted); }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+    <symbol id="i-nas" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8" ry="2.5"/><path d="M4 5.5v13c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-13M4 12c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5"/></symbol>
+    <symbol id="i-blocks" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 17.5h7M17.5 14v7"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14.5v2.5"/></symbol>
+    <symbol id="i-os" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.5 10.5 4.5v7H3zM13 4.2 21 3v8.5h-8zM3 13h7.5v7L3 19zM13 13h8v8l-8-1.2z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-restore" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v4l3 2"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13l-3-3M20 16H7l3 3"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.4 8.2 8 9 4.6-.8 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-flow" viewBox="0 0 40 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6h37M33 1.5 38 6l-5 4.5" stroke-dasharray="3 3"/></symbol>
+  </defs>
+</svg>
+
+<header>
+  <div class="wrap bar">
+    <a class="wm" href="./" aria-label="BACKUPbutSMART"><b>BACKUP</b><span class="but">but</span><b>SMART</b></a>
+    <nav aria-label="Seitennavigation">
+      <a href="#funktionen">Funktionen</a>
+      <a href="#ziele">Sicherungsziele</a>
+      <a href="#installation">Installation</a>
+      <a href="#download">Download</a>
+      <a href="#fragen">Fragen</a>
+    </nav>
+    <a class="home" href="/"><span class="t">ein Projekt von </span><span class="wm"><b>IT</b><span class="but">but</span><b>SMART</b></span></a>
+  </div>
+</header>
+
+<main>
+<div class="wrap hero">
+  <div>
+    <h1><span class="wm"><b>BACKUP</b><span class="but">but</span><b>SMART</b></span>Backups, die nur sichern, was sich geändert hat.</h1>
+    <p class="lead">Selbst gehostete Datensicherung für Linux-, Windows- und macOS-Rechner. Ein Server mit Weboberfläche plant und überwacht alles, die Daten gehen verschlüsselt und dedupliziert direkt auf deine NAS, einen Offsite-Server oder per rsync.</p>
+    <div class="cta">
+      <a class="btn primary" href="#installation">Installation ansehen</a>
+      <a class="btn" href="docker-compose.yml" download><svg><use href="#i-download"/></svg>docker-compose.yml</a>
+    </div>
+    <div class="facts">
+      <span><svg><use href="#i-lock"/></svg>AES-256 verschlüsselt</span>
+      <span><svg><use href="#i-os"/></svg>Linux, Windows &amp; macOS</span>
+      <span><svg><use href="#i-server"/></svg>läuft komplett bei dir</span>
+    </div>
+  </div>
+
+  <figure class="viz" aria-label="Beispiel: Speicherbedarf einer Woche täglicher Backups">
+    <h2>Eine Woche tägliche Backups einer 20-GB-Freigabe</h2>
+    <p class="sub">Jedes Kästchen ist ein Stück der Daten. Nur neue Stücke werden übertragen und gespeichert – alles andere wird aus vorherigen Versionen wiederverwendet.</p>
+{{GRID}}
+    <div class="legend">
+      <span><i style="background:var(--ice)"></i>erstes Backup</span>
+      <span><i style="border:1px solid rgba(143,184,232,.45)"></i>schon vorhanden</span>
+      <span><i style="background:var(--orange)"></i>neu gespeichert</span>
+      <span class="total">7 vollständige Versionen, belegt: <b>20,7 GB</b> statt 143 GB</span>
+    </div>
+  </figure>
+</div>
+
+<section class="alt" id="aufbau">
+  <div class="wrap">
+    <div class="sh">
+      <h2>Ein Server plant, die Agents sichern, die Daten bleiben bei dir</h2>
+      <p>Der Server läuft als Docker-Container und hält nur Konfiguration, Zeitpläne und Protokolle. Die eigentlichen Daten fließen direkt vom gesicherten Rechner zum Ziel.</p>
+    </div>
+    <div class="flow">
+      <div class="node main">
+        <svg class="ico"><use href="#i-server"/></svg>
+        <h3>Server mit WebUI</h3>
+        <p>Docker-Container auf NAS, Proxmox oder jedem Docker-Host.</p>
+        <ul><li>Jobs, Zeitpläne, Aufbewahrung</li><li>Verlauf, Live-Fortschritt, Logs</li><li>Wiederherstellen per Klick</li></ul>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 40 12"><use href="#i-flow"/></svg>Aufträge</div>
+      <div class="node">
+        <svg class="ico"><use href="#i-laptop"/></svg>
+        <h3>Agents</h3>
+        <p>Kleines Programm auf jedem Rechner, der gesichert wird.</p>
+        <ul><li>Windows 10/11, Server 2016–2025</li><li>Linux (Debian, Ubuntu, RHEL …)</li><li>macOS 12+ (Intel, Apple Silicon)</li><li>meldet sich selbst beim Server</li></ul>
+      </div>
+      <div class="arrow" aria-hidden="true"><svg viewBox="0 0 40 12"><use href="#i-flow"/></svg>Daten</div>
+      <div class="node">
+        <svg class="ico"><use href="#i-nas"/></svg>
+        <h3>Sicherungsziele</h3>
+        <p>Wohin gesichert wird – auch mehrere gleichzeitig.</p>
+        <ul><li>NAS-Freigabe (SMB/NFS)</li><li>SFTP / SSH, restic REST-Server</li><li>rsync-Spiegel mit Versionen</li></ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="funktionen">
+  <div class="wrap">
+    <div class="sh">
+      <h2>Was BACKUPbutSMART kann</h2>
+      <p>Gebaut auf dem bewährten Open-Source-Werkzeug restic – mit einer Oberfläche, die man ohne Kommandozeile bedienen kann.</p>
+    </div>
+    <div class="feat">
+      <div class="f"><svg><use href="#i-blocks"/></svg><h3>Deduplizierung</h3><p>Dateien werden in Blöcke zerlegt, jeder Block wird nur einmal gespeichert – auch über mehrere Rechner hinweg. Viele Versionen kosten kaum Platz.</p></div>
+      <div class="f"><svg><use href="#i-lock"/></svg><h3>Verschlüsselt ab dem Rechner</h3><p>Daten verlassen den Rechner nur verschlüsselt (AES-256). Wer auf das Ziel zugreift, sieht nichts ohne das Repository-Passwort.</p></div>
+      <div class="f"><svg><use href="#i-os"/></svg><h3>Linux, Windows und macOS</h3><p>Installation mit einem Befehl. Unter Windows werden geöffnete Dateien per Schattenkopie (VSS) gesichert, auf dem Mac läuft der Agent als launchd-Dienst.</p></div>
+      <div class="f"><svg><use href="#i-clock"/></svg><h3>Zeitpläne und Aufbewahrung</h3><p>Täglich, stündlich, werktags oder per Cron. Behalte zum Beispiel 14 Tages-, 8 Wochen- und 12 Monatsstände – ältere werden automatisch aufgeräumt.</p></div>
+      <div class="f"><svg><use href="#i-restore"/></svg><h3>Wiederherstellen per Klick</h3><p>Version wählen, durch die Ordner klicken, Dateien anhaken. Zurück an den Originalort oder in einen anderen Ordner – auch während ein Backup läuft.</p></div>
+      <div class="f"><svg><use href="#i-swap"/></svg><h3>Hilfe bei Geräteverlust</h3><p>Ist ein Rechner defekt oder weg, liest jeder andere Agent dessen Backups direkt vom Ziel und exportiert sie – auch von Windows nach Linux.</p></div>
+      <div class="f"><svg><use href="#i-bolt"/></svg><h3>REST-Server-Assistent</h3><p>Richtet einen restic REST-Server auf einem Offsite-Rechner ein: automatisch über einen Agent, per Einzeiler oder als Docker-Container.</p></div>
+      <div class="f"><svg><use href="#i-bell"/></svg><h3>Benachrichtigungen</h3><p>Meldung bei Fehlern, Warnungen oder jedem Lauf – per Webex, ntfy, Gotify, Home Assistant oder beliebigem Webhook. Auch wenn ein Agent offline geht.</p></div>
+      <div class="f"><svg><use href="#i-shield"/></svg><h3>Sicher im Aufbau</h3><p>Agents bauen die Verbindung selbst auf, sie brauchen keinen offenen Port. Einmal-Tokens zur Registrierung, Passwörter und Schlüssel verschlüsselt gespeichert.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="ziele">
+  <div class="wrap">
+    <div class="sh">
+      <h2>Vier Arten von Sicherungszielen</h2>
+      <p>Drei davon nutzen restic mit Deduplizierung und Verschlüsselung. rsync ist die Wahl, wenn die Dateien auf dem Ziel ohne Werkzeug lesbar sein sollen.</p>
+    </div>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Ziel</th><th>Typischer Einsatz</th><th>Nur Änderungen</th><th>Deduplizierung</th><th>Verschlüsselt</th><th>Agents</th></tr></thead>
+        <tbody>
+          <tr><td><b>NAS / Ordner</b><small>SMB, NFS, lokaler Pfad</small></td><td>Sicherung im eigenen Netz, z. B. auf die Ugreen- oder Synology-NAS</td><td class="y">ja</td><td class="y">blockweise</td><td class="y">AES-256</td><td>Linux, Windows, macOS</td></tr>
+          <tr><td><b>SFTP / SSH</b><small>der SCP-Weg</small></td><td>Linux-Server oder Offsite-Rechner, z. B. über WireGuard</td><td class="y">ja</td><td class="y">blockweise</td><td class="y">AES-256</td><td>Linux, Windows, macOS</td></tr>
+          <tr><td><b>restic REST-Server</b><small>per Assistent einrichtbar</small></td><td>Schnellstes Ziel, ideal für Offsite – optional „nur anhängen“ gegen Ransomware</td><td class="y">ja</td><td class="y">blockweise</td><td class="y">AES-256</td><td>Linux, Windows, macOS</td></tr>
+          <tr><td><b>rsync</b><small>lokal oder über SSH</small></td><td>Versionierte Kopie, Dateien direkt lesbar</td><td class="y">ja, per Hardlinks</td><td class="n">pro Datei</td><td class="n">nein</td><td>Linux, macOS</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Bei rsync entsteht pro Lauf ein vollständiger Ordner mit Datum und Uhrzeit. Unveränderte Dateien sind Hardlinks auf die Vorversion und belegen keinen zusätzlichen Platz.</p>
+  </div>
+</section>
+
+<section id="installation">
+  <div class="wrap">
+    <div class="sh">
+      <h2>In fünf Schritten zum ersten Backup</h2>
+      <p>Du brauchst einen Docker-Host für den Server. Alles andere richtest du danach in der Weboberfläche ein.</p>
+    </div>
+    <ol class="steps">
+      <li><div class="step">
+        <h3>Server starten</h3>
+        <p>Lade die <a href="docker-compose.yml" download>docker-compose.yml</a> herunter, setze darin ein Admin-Passwort und starte den Container – oder lege ihn in Portainer bzw. Dockhand als Stack an.</p>
+        <div class="term"><pre><span class="p">$</span> curl -fsSLO https://itbutsmart.de/backupbutsmart/docker-compose.yml
+<span class="p">$</span> nano docker-compose.yml   <span class="k"># BBS_ADMIN_PASSWORD setzen</span>
+<span class="p">$</span> docker compose up -d</pre><button class="copy" type="button">Kopieren</button></div>
+        <p class="hint">Die WebUI ist danach unter <b>http://&lt;docker-host&gt;:8080</b> erreichbar. Das Image liegt unter <code>ghcr.io/skydog288/backupbutsmart</code> für amd64 und arm64.</p>
+      </div></li>
+      <li><div class="step">
+        <h3>Anmelden und Passwort ändern</h3>
+        <p>Mit <code>admin</code> und dem Passwort aus der Compose-Datei anmelden, dann unter <b>Einstellungen</b> ein eigenes Passwort setzen. Läuft der Server hinter einem Reverse Proxy, dort auch die öffentliche Adresse eintragen.</p>
+      </div></li>
+      <li><div class="step">
+        <h3>Ziel anlegen</h3>
+        <p>Unter <b>Ziele</b> die NAS-Freigabe, den SFTP-Server oder einen REST-Server eintragen. Mit „REST-Server einrichten“ installiert BACKUPbutSMART ihn auf Wunsch gleich mit.</p>
+        <div class="warn">Das Repository-Passwort verschlüsselt deine Backups. Ohne dieses Passwort lassen sie sich nicht wiederherstellen – bewahre es zusätzlich in deinem Passwortmanager auf.</div>
+      </div></li>
+      <li><div class="step">
+        <h3>Agent auf den Rechnern installieren</h3>
+        <p>Unter <b>Agents → Agent hinzufügen</b> erzeugt die WebUI einen Befehl mit Einmal-Token. Er lädt den Agent und restic von deinem eigenen Server und meldet den Rechner an.</p>
+        <div class="tabs" role="tablist" aria-label="Betriebssystem">
+          <button type="button" role="tab" aria-selected="true" aria-controls="t-linux" id="b-linux">Linux</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="t-win" id="b-win">Windows</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="t-mac" id="b-mac">macOS</button>
+        </div>
+        <div id="t-linux" role="tabpanel" aria-labelledby="b-linux">
+          <div class="term"><pre><span class="p">$</span> curl -fsSL "http://&lt;server&gt;:8080/install.sh?token=&lt;TOKEN&gt;" | sudo bash</pre><button class="copy" type="button">Kopieren</button></div>
+          <p class="hint">Richtet den Dienst <code>backupbutsmart-agent</code> ein. Erneut ausführen aktualisiert den Agent, <code>--uninstall</code> entfernt ihn.</p>
+        </div>
+        <div id="t-win" role="tabpanel" aria-labelledby="b-win" hidden>
+          <div class="term"><pre><span class="p">PS&gt;</span> iwr -useb "http://&lt;server&gt;:8080/install.ps1?token=&lt;TOKEN&gt;" | iex</pre><button class="copy" type="button">Kopieren</button></div>
+          <p class="hint">In einer PowerShell als Administrator. Der Agent läuft als geplante Aufgabe unter SYSTEM und startet mit Windows.</p>
+        </div>
+        <div id="t-mac" role="tabpanel" aria-labelledby="b-mac" hidden>
+          <div class="term"><pre><span class="p">$</span> curl -fsSL "http://&lt;server&gt;:8080/install-macos.sh?token=&lt;TOKEN&gt;" | sudo bash</pre><button class="copy" type="button">Kopieren</button></div>
+          <p class="hint">Im Terminal. Richtet den launchd-Dienst <code>de.backupbutsmart.agent</code> ein. Danach Agent und restic unter <i>Festplattenvollzugriff</i> freigeben.</p>
+        </div>
+      </div></li>
+      <li><div class="step">
+        <h3>Backup-Job anlegen</h3>
+        <p>Unter <b>Backup-Jobs</b> Rechner, Ziel und Ordner wählen – die Ordner lassen sich direkt auf dem Rechner durchsuchen. Zeitplan und Aufbewahrung festlegen, speichern, „Jetzt sichern“. Fertig.</p>
+      </div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="alt" id="download">
+  <div class="wrap dl">
+    <div class="dlbox">
+      <h3>BACKUPbutSMART herunterladen</h3>
+      <p>Der Server kommt als Docker-Image. Die Agents für Linux, Windows und macOS sind darin enthalten und werden von deinem eigenen Server ausgeliefert – du lädst sie nie von fremden Seiten.</p>
+      <div class="term"><pre><span class="p">$</span> docker pull ghcr.io/skydog288/backupbutsmart:latest</pre><button class="copy" type="button">Kopieren</button></div>
+      <div class="cta">
+        <a class="btn primary" href="docker-compose.yml" download><svg><use href="#i-download"/></svg>docker-compose.yml herunterladen</a>
+        <a class="btn" href="https://github.com/users/skydog288/packages/container/package/backupbutsmart">Image auf GitHub</a>
+      </div>
+    </div>
+    <div class="req">
+      <h3>Voraussetzungen</h3>
+      <dl>
+        <dt>Server</dt><dd>Docker mit Compose, amd64 oder arm64, ca. 100 MB RAM</dd>
+        <dt>Windows</dt><dd>Windows 10/11, Server 2016–2025, PowerShell 5.1</dd>
+        <dt>Linux</dt><dd>systemd, curl; amd64 oder arm64</dd>
+        <dt>macOS</dt><dd>macOS 12 Monterey oder neuer, Intel oder Apple Silicon</dd>
+        <dt>SFTP-Ziele</dt><dd>OpenSSH-Client (unter Windows nachinstallierbar)</dd>
+        <dt>rsync-Ziele</dt><dd>Linux- und macOS-Agents</dd>
+        <dt>Lizenz</dt><dd>MIT, nutzt restic (BSD-2)</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="fragen">
+  <div class="wrap"><div class="faq">
+    <div class="sh"><h2>Häufige Fragen</h2></div>
+    <details><summary>Was passiert, wenn der BACKUPbutSMART-Server ausfällt?</summary><p>Die Backups liegen unabhängig vom Server auf den Zielen und bleiben mit restic auch ohne BACKUPbutSMART lesbar. Sichere das Docker-Volume <code>/data</code> des Servers mit – darin liegen Datenbank und Schlüssel – dann ist er in Minuten wieder da.</p></details>
+    <details><summary>Ich habe das Repository-Passwort verloren. Was nun?</summary><p>Dann sind die Daten in diesem Repository nicht mehr lesbar – das ist der Sinn der Verschlüsselung. Leg das Passwort deshalb gleich beim Anlegen des Ziels in deinem Passwortmanager ab.</p></details>
+    <details><summary>Ein Rechner ist defekt oder gestohlen. Komme ich an seine Daten?</summary><p>Ja. Deaktiviere den Agent, installiere einen Agent auf einem Ersatzrechner und wähle unter „Wiederherstellen“ den neuen Rechner als Zugriff. Er liest die Backups direkt vom Ziel und exportiert sie in einen Ordner deiner Wahl.</p></details>
+    <details><summary>Wie viel Platz brauchen viele Versionen?</summary><p>Nur so viel, wie sich zwischen den Versionen tatsächlich ändert. Bei einer Freigabe mit 20 GB und täglich 50 MB Änderungen wächst das Ziel pro Tag um etwa 50 MB – egal ob du 7 oder 100 Versionen aufhebst.</p></details>
+    <details><summary>Wie aktualisiere ich BACKUPbutSMART?</summary><p>Server: Image neu ziehen und Container neu starten, z. B. in Dockhand mit „Images pullen“. Agents: den Installationsbefehl erneut ausführen – die Registrierung bleibt erhalten.</p></details>
+    <details><summary>Muss ich auf den Rechnern Ports öffnen?</summary><p>Nein. Die Agents melden sich selbst beim Server und holen ihre Aufträge ab. Nur der Server muss für die Agents erreichbar sein.</p></details>
+  </div></div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap fbar">
+    <span class="wm"><b>BACKUP</b><span class="but">but</span><b>SMART</b></span>
+    <span>Ein Projekt von <a href="/">ITbutSMART</a>, veröffentlicht unter MIT-Lizenz</span>
+    <span class="links"><a href="/impressum">Impressum</a><a href="/datenschutz">Datenschutz</a></span>
+  </div>
+</footer>
+
+<script>
+// Kopieren-Buttons
+document.querySelectorAll(".term").forEach((t) => {
+  const b = t.querySelector(".copy");
+  b.addEventListener("click", async () => {
+    const txt = [...t.querySelector("pre").childNodes].map((n) => n.classList && n.classList.contains("p") ? "" : n.textContent).join("")
+      .split("\n").map((l) => l.replace(/\s+#.*$/, "").trim()).filter(Boolean).join("\n");
+    try { await navigator.clipboard.writeText(txt); } catch (e) {
+      const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    }
+    b.textContent = "Kopiert"; setTimeout(() => (b.textContent = "Kopieren"), 1600);
+  });
+});
+// Tabs Linux/Windows
+const tabs = document.querySelectorAll('[role="tab"]');
+tabs.forEach((tab) => tab.addEventListener("click", () => {
+  tabs.forEach((t) => { const on = t === tab; t.setAttribute("aria-selected", on); document.getElementById(t.getAttribute("aria-controls")).hidden = !on; });
+}));
+</script>
+</body>
+</html>

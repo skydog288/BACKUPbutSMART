@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BACKUPbutSMART</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form class="login-card" id="loginForm">
+    <div class="brand big"><span class="b1">BACKUP</span><span class="b2">but</span><span class="b1">SMART</span></div>
+    <p class="muted">Deduplizierte Backups für Linux &amp; Windows</p>
+    <label>Benutzer<input name="username" autocomplete="username" required></label>
+    <label>Passwort<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">Anmelden</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <aside class="side">
+    <div class="brand"><span class="b1">BACKUP</span><span class="b2">but</span><span class="b1">SMART</span></div>
+    <nav id="nav">
+      <a href="#/dashboard" data-p="dashboard"><i>▦</i>Übersicht</a>
+      <a href="#/jobs" data-p="jobs"><i>⟳</i>Backup-Jobs</a>
+      <a href="#/restore" data-p="restore" data-roles="admin restore"><i>↺</i>Wiederherstellen</a>
+      <a href="#/runs" data-p="runs"><i>☰</i>Verlauf</a>
+      <a href="#/agents" data-p="agents" data-roles="admin"><i>⌂</i>Agents</a>
+      <a href="#/targets" data-p="targets" data-roles="admin"><i>⛁</i>Ziele</a>
+      <a href="#/settings" data-p="settings"><i>⚙</i>Einstellungen</a>
+    </nav>
+    <div class="side-foot"><span id="who"></span> <span class="tag" id="role"></span><br><a href="#" id="logout">Abmelden</a><br><span class="muted" id="ver"></span> <span id="liveInd"></span></div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<div id="modal" class="modal hidden"><div class="modal-box"><div class="modal-head"><h3 id="modalTitle"></h3><button class="x" id="modalClose">×</button></div><div id="modalBody"></div></div></div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
