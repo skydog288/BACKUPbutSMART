@@ -475,6 +475,11 @@ def tokens_delete(tid: int, u=Depends(require_admin)):
 
 
 # ---------------------------------------------------------------- Ziele
+STORAGEBOX_HINT = ("Die Hetzner Storage Box ist weder ein restic REST-Server noch S3 (dort läuft nur WebDAV, daher HTTP 405). "
+                   "Bitte Zieltyp „SFTP / SSH“ wählen: Host uXXXXX.your-storagebox.de, Port 23, Benutzer uXXXXX, "
+                   "Pfad z. B. /home/backup, SSH-Schlüssel in der Storage Box hinterlegen.")
+
+
 def _target_cfg(body, existing=None):
     ttype = body.get("type")
     if ttype not in TARGET_TYPES:
@@ -497,6 +502,8 @@ def _target_cfg(body, existing=None):
         raise HTTPException(400, "Host, Benutzer und Pfad sind Pflicht")
     if ttype == "rest" and not cfg.get("url"):
         raise HTTPException(400, "URL fehlt")
+    if ttype in ("rest", "s3") and "your-storagebox.de" in (cfg.get("url") or cfg.get("s3_endpoint") or "").lower():
+        raise HTTPException(400, STORAGEBOX_HINT)
     if ttype == "s3":
         cfg["s3_path_style"] = cfg.get("s3_path_style") in (True, "on", "1", "true", 1)
         if not (cfg.get("s3_endpoint") and cfg.get("s3_bucket")):
