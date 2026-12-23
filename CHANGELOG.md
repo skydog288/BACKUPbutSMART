@@ -1,5 +1,29 @@
 # Änderungen
 
+## 1.1.1 – 23.12.2026
+Fehlerbehebungen für Server und Agent – bitte beides aktualisieren.
+
+**Zuverlässigkeit**
+- Wurde ein Agent während eines Backups neu gestartet (z. B. durch ein Update), blieb der Lauf für immer auf „Läuft“ und der Job startete nicht mehr. Solche Läufe werden jetzt als fehlgeschlagen beendet.
+- Angehaltene Docker-Container starten auch dann wieder, wenn der Agent während der Sicherung beendet wird oder der Rechner neu startet.
+- Laufende Backups überstehen einen längeren Ausfall des Servers oder Ruhezustand des Rechners; das Ergebnis wird nachgemeldet.
+- Nach dem Umbenennen eines Agents (oder eines rsync-Jobs) bleiben die bisherigen Versionen sichtbar und unterliegen weiter der Aufbewahrung.
+- „Befehl nachher“ läuft auch nach einem Abbruch, Fehler darin stehen im Log.
+- Der letzte erfolgreiche Lauf bleibt im Verlauf, auch wenn er älter als die eingestellte Aufbewahrung ist.
+
+**Wiederherstellen**
+- Dateien mit Sonderzeichen wie `[ ]` im Namen wurden beim gezielten Wiederherstellen stillschweigend ausgelassen und ließen den Wiederherstellungstest fälschlich fehlschlagen.
+- Bricht das Einlesen einer Version ab, wird keine unvollständige Dateiliste mehr angezeigt.
+
+**Sicherheit**
+- Benutzer mit eingeschränkten Rechnern konnten über die API Versionen anderer Rechner im selben Repository öffnen und über eingeschleuste restic-Optionen Befehle auf dem Agent ausführen (Rolle „Wiederherstellen“).
+- „Befehl vorher/nachher“ sehen nur noch Administratoren.
+
+**Sonstiges**
+- Die Docker-Auswahl funktioniert auch, während ein Backup läuft.
+- `bbs-agent status` nimmt keine wartenden Aufträge mehr weg.
+- Ungültige Werte bei Verlauf und Abfrageintervall werden abgelehnt.
+
 ## 1.1.0 – 21.12.2026
 - **Assistent „Hetzner Storage Box“** unter Ziele: erzeugt einen eigenen SSH-Schlüssel und das Repository-Passwort, legt das SFTP-Ziel (Port 23) an und hinterlegt den Schlüssel auf Wunsch automatisch über einen Agent (einmalige Anmeldung mit dem Box-Passwort, das nicht gespeichert wird). Alternativ als Befehl zum Kopieren.
 - Storage Box als REST- oder S3-Ziel wird abgelehnt bzw. mit klarer Meldung statt `405 Method Not Allowed` beantwortet.

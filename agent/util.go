@@ -203,6 +203,15 @@ func shq(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
+// globEscape maskiert Sonderzeichen, damit restic einen Dateinamen wie "Foto [2024].jpg" bei
+// --include nicht als Muster liest. Unter Windows kennt restic kein Maskieren, dort passt "?" auf jedes Zeichen.
+func globEscape(p string) string {
+	if runtime.GOOS == "windows" {
+		return strings.NewReplacer("[", "?", "*", "?").Replace(p)
+	}
+	return strings.NewReplacer(`\`, `\\`, "[", `\[`, "*", `\*`, "?", `\?`).Replace(p)
+}
+
 var slugRe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 func slug(s string) string {

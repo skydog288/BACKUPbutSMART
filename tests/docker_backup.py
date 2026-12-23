@@ -1,9 +1,10 @@
 """Test: Docker-Sicherung (Stacks erkennen, anhalten, Datenbank-Dumps, garantierter Neustart,
 Wiederherstellung mit Dump-Import). Läuft gegen tests/fake_docker.py statt echtem Docker.
-Voraussetzung: Server auf 127.0.0.1:8080 (admin / Test12345678), Agent-Binary in server/downloads, restic."""
+Voraussetzung: Server auf 127.0.0.1:8080 (admin / Test12345678, BBS_DATA_DIR=/tmp/bbsdata), Agent-Binary in server/downloads, restic."""
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -155,6 +156,24 @@ r = wait(rid)
 time.sleep(1)
 check(r["status"] == "cancelled", f"Lauf abgebrochen ({r['status']})")
 check(state("heimdall") == "running", "Heimdall nach dem Abbruch automatisch wieder gestartet")
+
+print("Agent stirbt, während ein Stack angehalten ist")
+subprocess.run(f"head -c 300M /dev/urandom > {DK}/heimdall/config/gross.bin", shell=True)
+rid = c.post(f"/api/jobs/{j2['id']}/run").json()["run_id"]
+for _ in range(60):
+    if state("heimdall") == "exited":
+        break
+    time.sleep(0.5)
+agent.kill(); agent.wait()
+con = sqlite3.connect("/tmp/bbsdata/backupbutsmart.db", timeout=10)  # Karenzzeit (60 s) überspringen
+con.execute("UPDATE runs SET started=started-120 WHERE id=?", (rid,)); con.commit(); con.close()
+check(state("heimdall") == "exited", "Heimdall ist beim Absturz des Agents angehalten")
+agent = subprocess.Popen([AGENT, "run", "-config", cfg], stdout=open("/tmp/agent17.log", "a"), stderr=subprocess.STDOUT, env=env)
+time.sleep(3)
+check(state("heimdall") == "running", "Heimdall nach dem Neustart des Agents wieder gestartet")
+check(not os.path.exists("/tmp/agent17/data/docker-stopped.json"), "Vermerk gelöscht")
+r = wait(rid, 90)
+check(r["status"] == "failed", f"Unterbrochener Lauf als fehlgeschlagen markiert ({r['status']})")
 os.remove(f"{DK}/heimdall/config/gross.bin")
 
 print("Wiederherstellung am Originalort mit Dump-Import")

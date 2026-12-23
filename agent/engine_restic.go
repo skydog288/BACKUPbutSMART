@@ -513,7 +513,7 @@ func (e *ResticEngine) Restore(ctx context.Context, r Run) (any, error) {
 	if !inPlace {
 		a := []string{"restore", snap, "--target", targetDir}
 		for _, it := range items {
-			a = append(a, "--include", it)
+			a = append(a, "--include", globEscape(it))
 		}
 		e.rep.Logf("Stelle nach %s wieder her …", targetDir)
 		return map[string]any{"target": targetDir}, runRestore(a...)
@@ -523,7 +523,7 @@ func (e *ResticEngine) Restore(ctx context.Context, r Run) (any, error) {
 	if runtime.GOOS != "windows" {
 		a := []string{"restore", snap, "--target", "/"}
 		for _, it := range items {
-			a = append(a, "--include", it)
+			a = append(a, "--include", globEscape(it))
 		}
 		e.rep.Logf("Stelle am Originalort wieder her …")
 		return map[string]any{"target": "/"}, runRestore(a...)
@@ -539,7 +539,7 @@ func (e *ResticEngine) Restore(ctx context.Context, r Run) (any, error) {
 		if isFile {
 			src = path.Dir(it)
 			dst = toLocalPath(src)
-			inc = "/" + path.Base(it)
+			inc = "/" + globEscape(path.Base(it))
 		}
 		a := []string{"restore", snap + ":" + src, "--target", dst}
 		if inc != "" {

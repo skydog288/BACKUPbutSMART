@@ -20,8 +20,9 @@ Inhalt:
 So geht's (neuer oder leerer Server):
   1. Container anlegen wie gewohnt (docker-compose.yml), aber noch NICHT starten
      – oder stoppen: docker stop backupbutsmart
-  2. Beide Dateien in das Volume /data kopieren, z. B.:
-       docker run --rm -v backupbutsmart_data:/data -v "$PWD":/in alpine \\
+  2. Beide Dateien in das Volume /data kopieren. Der Name des Volumes hängt vom Stack-Namen ab
+     (meist <stack>_bbs-data) – nachsehen mit: docker volume ls
+       docker run --rm -v <NAME-DES-VOLUMES>:/data -v "$PWD":/in alpine \\
          sh -c "cp /in/backupbutsmart.db /in/secret.key /data/ && chown 1000:1000 /data/* && rm -f /data/*-wal /data/*-shm"
   3. Container starten: docker start backupbutsmart
   4. Anmelden mit den bisherigen Benutzern. Agents verbinden sich von selbst wieder.

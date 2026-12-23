@@ -30,7 +30,7 @@ def _read_file(name, default=""):
 VERSION = _read_file("VERSION", "0.0.0").strip()
 # Letzte Version, in der sich der Agent geändert hat. Ältere Agents gelten als „Update verfügbar“.
 # Bei reinen Server-Updates hier NICHT erhöhen, sonst werden alle Agents unnötig als veraltet markiert.
-AGENT_CURRENT = "1.1.0"
+AGENT_CURRENT = "1.1.1"
 DOWNLOADS = os.environ.get("BBS_DOWNLOADS", os.path.join(os.path.dirname(BASE), "downloads"))
 ONLINE_SECONDS = 120
 
@@ -219,12 +219,15 @@ def target_out(t, reveal=False):
     return out
 
 
-def job_out(jb):
+def job_out(jb, u=None):
     jb = dict(jb)
     for k in ("paths", "excludes"):
         jb[k] = j(jb[k], [])
     jb["retention"] = j(jb["retention"], {})
     jb["options"] = j(jb["options"], {})
+    if u and u["role"] != "admin":  # Befehle können Passwörter enthalten
+        for k in ("pre_cmd", "post_cmd"):
+            jb["options"].pop(k, None)
     jb["next_run"] = scheduler.next_run(jb["schedule"], max(db.now(), jb["last_scheduled"] or 0)) \
         if jb["enabled"] and jb["schedule"] else None
     last = db.q1("SELECT id,status,finished,stats FROM runs WHERE job_id=? AND kind='backup' "
@@ -346,7 +349,7 @@ def dashboard(u=Depends(require_user)):
     for r in db.q(f"SELECT stats FROM runs WHERE kind='backup' AND status IN ('success','warning') AND finished>? "
                   f"AND {rc}", [day] + ra):
         added += (j(r["stats"], {}) or {}).get("data_added", 0) or 0
-    jobs = [job_out(x) for x in db.q(f"SELECT * FROM jobs WHERE {rc} ORDER BY name", ra)]
+    jobs = [job_out(x, u) for x in db.q(f"SELECT * FROM jobs WHERE {rc} ORDER BY name", ra)]
     problems = [x for x in jobs if x["last_run"] and x["last_run"]["status"] == "failed"]
     rrc, rra = scope_sql(u, "r.agent_id")
     recent = [run_out(r) for r in db.q(
@@ -653,7 +656,7 @@ def croniter_valid(expr):
 @app.get("/api/jobs")
 def jobs_list(u=Depends(require_user)):
     jc, ja = scope_sql(u, "j.agent_id")
-    return [job_out(x) for x in db.q(
+    return [job_out(x, u) for x in db.q(
         "SELECT j.*, a.name agent_name, a.os agent_os, t.name target_name, t.type target_type FROM jobs j "
         f"LEFT JOIN agents a ON a.id=j.agent_id LEFT JOIN targets t ON t.id=j.target_id WHERE {jc} ORDER BY j.name",
         ja)]
@@ -663,17 +666,21 @@ def jobs_list(u=Depends(require_user)):
 def jobs_create(body: dict = Body(...), u=Depends(require_admin)):
     v = _job_values(body)
     jid = db.x("INSERT INTO jobs(name,agent_id,target_id,paths,excludes,schedule,retention,options,enabled,"
-               "last_scheduled,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)", v + (db.now(), db.now()))
+               "last_scheduled,created,repo_name,repo_host) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,"
+               "(SELECT name FROM agents WHERE id=?))", v + (db.now(), db.now(), v[0], v[1]))
     return job_out(db.q1("SELECT * FROM jobs WHERE id=?", (jid,)))
 
 
 @app.put("/api/jobs/{jid}")
 def jobs_update(jid: int, body: dict = Body(...), u=Depends(require_admin)):
-    if not db.q1("SELECT id FROM jobs WHERE id=?", (jid,)):
+    old = db.q1("SELECT agent_id FROM jobs WHERE id=?", (jid,))
+    if not old:
         raise HTTPException(404)
     v = _job_values(body)
     db.x("UPDATE jobs SET name=?,agent_id=?,target_id=?,paths=?,excludes=?,schedule=?,retention=?,options=?,"
          "enabled=?, last_scheduled=? WHERE id=?", v + (db.now(), jid))
+    if old["agent_id"] != v[1]:  # anderer Rechner = neue Versionsreihe
+        db.x("UPDATE jobs SET repo_host=(SELECT name FROM agents WHERE id=?) WHERE id=?", (v[1], jid))
     return job_out(db.q1("SELECT * FROM jobs WHERE id=?", (jid,)))
 
 
@@ -714,7 +721,7 @@ def runs_list(job_id: int | None = None, agent_id: int | None = None, kind: str 
     if kind:
         sql += " AND r.kind=?"; args.append(kind)
     else:
-        sql += " AND r.kind NOT IN ('snapshots','ls','browse')"
+        sql += " AND r.kind NOT IN ('snapshots','ls','browse','docker_ls')"
     if status:
         sql += " AND r.status=?"; args.append(status)
     sql += " ORDER BY r.id DESC LIMIT ?"
@@ -750,6 +757,30 @@ def runs_cancel(rid: int, u=Depends(require_user)):
     return {"ok": True}
 
 
+SNAP_RE = {"rsync": re.compile(r"^\d{4}-\d{2}-\d{2}_\d{6}$")}
+SNAP_RE_RESTIC = re.compile(r"^[0-9a-f]{8,64}$")
+ABS_PATH_RE = re.compile(r"^(/|[A-Za-z]:[\\/]|\\\\)")
+
+
+def _check_snapshot(u, jb, params):
+    """Nur echte Versions-IDs an restic/rsync weitergeben. Im Repository liegen oft mehrere Rechner – wer nur
+    bestimmte Rechner sehen darf, bekommt nur Versionen, die für diesen Job aufgelistet wurden."""
+    snap = params.get("snapshot")
+    if not snap:
+        raise HTTPException(400, "Snapshot fehlt")
+    t = db.q1("SELECT type FROM targets WHERE id=?", (jb["target_id"],))
+    rx = SNAP_RE.get((t or {}).get("type"), SNAP_RE_RESTIC)
+    if not isinstance(snap, str) or not rx.fullmatch(snap):
+        raise HTTPException(400, "Ungültige Versions-ID")
+    if u["scope"] is None or rx is not SNAP_RE_RESTIC:
+        return
+    for r in db.q("SELECT result FROM runs WHERE job_id=? AND kind='snapshots' AND status='success' ORDER BY id DESC LIMIT 20",
+                  (jb["id"],)):
+        if any(s.get("id") == snap for s in j(r["result"], []) or []):
+            return
+    raise HTTPException(403, "Diese Version gehört nicht zu diesem Job – bitte die Versionsliste neu laden.")
+
+
 @app.post("/api/tasks")
 def tasks_create(body: dict = Body(...), u=Depends(require_user)):
     """Hilfsaufgaben: snapshots, ls, restore, check, unlock – immer bezogen auf einen Job."""
@@ -773,11 +804,15 @@ def tasks_create(body: dict = Body(...), u=Depends(require_user)):
         if t and t["type"] == "rsync":
             raise HTTPException(400, "Der Wiederherstellungstest gibt es nur für restic-Ziele – rsync-Kopien sind direkt lesbar.")
         params = scheduler.verify_params(jb)
-    if kind == "restore":
-        if not params.get("snapshot"):
-            raise HTTPException(400, "Snapshot fehlt")
-        if not params.get("in_place") and not params.get("target_dir"):
+    if kind in ("ls", "restore"):
+        _check_snapshot(u, jb, params)
+    if kind == "ls" and not str(params.get("path") or "/").startswith("/"):
+        raise HTTPException(400, "Ungültiger Pfad")
+    if kind == "restore" and not params.get("in_place"):
+        if not params.get("target_dir"):
             raise HTTPException(400, "Zielordner fehlt")
+        if not ABS_PATH_RE.match(str(params["target_dir"])):
+            raise HTTPException(400, "Zielordner bitte als vollständigen Pfad angeben, z. B. /tmp/restore oder C:\\Restore")
     rid = scheduler.enqueue(kind, agent_id, jb["id"], jb["target_id"], params, trigger="manual")
     return {"run_id": rid}
 
@@ -1076,6 +1111,14 @@ def settings_get(request: Request, u=Depends(require_admin)):
 
 @app.put("/api/settings")
 def settings_put(body: dict = Body(...), u=Depends(require_admin)):
+    for k, lo, hi, what in (("history_days", 7, 3650, "Verlauf aufbewahren"), ("poll_interval", 3, 300, "Abfrageintervall")):
+        if k in body:
+            try:
+                body[k] = int(body[k])
+            except (TypeError, ValueError):
+                raise HTTPException(400, f"{what}: bitte eine Zahl angeben")
+            if not lo <= body[k] <= hi:
+                raise HTTPException(400, f"{what}: erlaubt sind {lo}–{hi}")
     for k in ("public_url", "notify", "history_days", "poll_interval"):
         if k in body:
             db.set_setting(k, body[k])
@@ -1156,11 +1199,10 @@ def _payload(r, agent):
             opts, note = effective_options(j(jb["options"], {}))
             if note and r["kind"] == "backup":
                 db.x("UPDATE runs SET log=COALESCE(log,'') || ? WHERE id=?", (f"[server] {note}\n", r["id"]))
-            out["job"] = {"id": jb["id"], "name": jb["name"], "paths": j(jb["paths"], []),
+            out["job"] = {"id": jb["id"], "name": jb["repo_name"] or jb["name"], "paths": j(jb["paths"], []),
                           "excludes": j(jb["excludes"], []), "retention": j(jb["retention"], {}),
                           "options": opts,
-                          "agent_name": (db.q1("SELECT name FROM agents WHERE id=?", (jb["agent_id"],)) or {})
-                          .get("name", agent["name"])}
+                          "agent_name": jb["repo_host"] or agent["name"]}
     if r["target_id"]:
         t = db.q1("SELECT * FROM targets WHERE id=?", (r["target_id"],))
         if t:
@@ -1170,6 +1212,26 @@ def _payload(r, agent):
 
 
 LIGHT_KINDS = ("snapshots", "ls", "browse", "docker_ls")
+ORPHAN_GRACE = 60
+
+
+def _sync_running(agent, busy):
+    """Gleicht die laufenden Aufträge mit dem ab, was der Agent wirklich ausführt (`busy`)."""
+    for r in db.q("SELECT id, job_id, kind, started FROM runs WHERE agent_id=? AND status='running'", (agent["id"],)):
+        if r["id"] in busy or (r["started"] or 0) > db.now() - ORPHAN_GRACE:
+            continue
+        # z. B. Agent aktualisiert oder Rechner neu gestartet – sonst bliebe der Job für immer „läuft“
+        db.x("UPDATE runs SET status='failed', finished=?, log=COALESCE(log,'') || ? WHERE id=?",
+             (db.now(), "\n[server] Der Agent führt diesen Auftrag nicht mehr aus (Agent oder Rechner neu gestartet?).\n", r["id"]))
+        db.bump()
+        notify.run_finished(db.q1("SELECT * FROM runs WHERE id=?", (r["id"],)))
+    for rid in busy:
+        # Agent war länger weg (Ruhezustand, Netzausfall), arbeitet aber noch daran
+        if db.q1("SELECT id FROM runs WHERE id=? AND agent_id=? AND status='failed' AND json_extract(params,'$.lost')=1",
+                 (rid, agent["id"])):
+            db.x("UPDATE runs SET status='running', finished=NULL, params=json_remove(params,'$.lost'), "
+                 "log=COALESCE(log,'') || ? WHERE id=?", ("\n[server] Agent ist wieder da – der Auftrag läuft weiter.\n", rid))
+            db.bump()
 
 
 def _claim(agent, kinds_sql, limit):
@@ -1199,7 +1261,11 @@ async def agent_poll(request: Request, body: dict = Body(default={}), agent=Depe
     legacy = "light_slots" not in body  # alte Agents: ein gemeinsamer Platz
     wait = max(0, min(int(body.get("wait", 0) or 0), 30))
     deadline = time.time() + wait
-    light_sql = "kind IN ('snapshots','ls','browse')"
+    light_sql = f"kind IN {LIGHT_KINDS}"
+    if body.get("wait") == 0:  # „bbs-agent status“ prüft nur die Verbindung und führt nichts aus
+        heavy_slots = light_slots = 0
+    elif "busy" in body:
+        await asyncio.to_thread(_sync_running, agent, busy)
     while True:
         if wait and await request.is_disconnected():
             return {"runs": [], "cancel": []}  # Agent ist weg – nichts vergeben

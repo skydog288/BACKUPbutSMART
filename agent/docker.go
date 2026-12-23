@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -535,6 +537,69 @@ func startAll(d *dockerClient, rep *Reporter, cs []dContainer, since time.Time) 
 	return firstErr
 }
 
+// Angehaltene Container werden auf der Platte vermerkt: Wird der Agent während der Sicherung beendet
+// (Update, Neustart, Stromausfall), startet er sie beim nächsten Mal wieder. Docker selbst täte das
+// nicht – bewusst gestoppte Container bleiben trotz "restart: unless-stopped" aus.
+var dockerMu sync.Mutex // hält Sicherung und Nachholen auseinander
+
+func stoppedFile(cfg *Config) string { return filepath.Join(cfg.DataDir, "docker-stopped.json") }
+
+func rememberStopped(cfg *Config, cs []dContainer) error {
+	b, _ := json.Marshal(cs)
+	tmp := stoppedFile(cfg) + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, stoppedFile(cfg))
+}
+
+// restartRemembered startet vermerkte Container und liefert true, wenn nichts mehr offen ist.
+// dockerMu muss gehalten werden.
+func restartRemembered(cfg *Config) bool {
+	b, err := os.ReadFile(stoppedFile(cfg))
+	if err != nil {
+		return true
+	}
+	var cs, open []dContainer
+	_ = json.Unmarshal(b, &cs)
+	d := newDocker()
+	if d == nil {
+		return false
+	}
+	for _, c := range startOrder(cs) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		code, _, err := d.do(ctx, "POST", "/containers/"+c.ID+"/start", nil)
+		cancel()
+		switch {
+		case err == nil && (code == 204 || code == 304):
+			log.Printf("Container %s wieder gestartet (war für eine unterbrochene Sicherung angehalten)", c.Name())
+		case err == nil && code == 404: // inzwischen gelöscht oder neu angelegt
+		default:
+			log.Printf("Container %s konnte nicht gestartet werden (Status %d, %v)", c.Name(), code, err)
+			open = append(open, c)
+		}
+	}
+	if len(open) > 0 {
+		_ = rememberStopped(cfg, open)
+		return false
+	}
+	_ = os.Remove(stoppedFile(cfg))
+	return true
+}
+
+// recoverStopped läuft beim Agent-Start; Docker ist nach einem Neustart evtl. noch nicht bereit.
+func recoverStopped(cfg *Config) {
+	for i := 0; i < 60; i++ {
+		dockerMu.Lock()
+		done := restartRemembered(cfg)
+		dockerMu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(10 * time.Second)
+	}
+}
+
 func dockerBackup(ctx context.Context, ag *Agent, e *ResticEngine, r Run) (any, error) {
 	if r.Job == nil {
 		return nil, fmt.Errorf("kein Job übermittelt")
@@ -549,6 +614,9 @@ func dockerBackup(ctx context.Context, ag *Agent, e *ResticEngine, r Run) (any, 
 	if err := e.ensureRepo(ctx); err != nil {
 		return nil, err
 	}
+	dockerMu.Lock()
+	defer dockerMu.Unlock()
+	restartRemembered(ag.cfg)
 	sel, skipRO, includeDB, maxStop := dockerOpts(r.Job)
 	if len(sel) == 0 {
 		return nil, fmt.Errorf("keine Container/Stacks ausgewählt")
@@ -719,6 +787,13 @@ func dockerGroup(ctx context.Context, ag *Agent, e *ResticEngine, d *dockerClien
 	// Anhalten
 	var stopped []dContainer
 	var since time.Time
+	defer func() {
+		if len(stopped) > 0 {
+			if err := startAll(d, e.rep, stopped, since); err == nil {
+				_ = os.Remove(stoppedFile(ag.cfg))
+			}
+		}
+	}()
 	if mode == "stop" {
 		order := startOrder(g.Containers)
 		for i := len(order) - 1; i >= 0; i-- {
@@ -737,20 +812,18 @@ func dockerGroup(ctx context.Context, ag *Agent, e *ResticEngine, d *dockerClien
 			if since.IsZero() {
 				since = time.Now()
 			}
+			// Vor dem Anhalten vormerken: auch bei Abbruch oder Zeitüberschreitung kann Docker ihn noch stoppen
+			stopped = append(stopped, c)
+			if err := rememberStopped(ag.cfg, stopped); err != nil {
+				return nil, 0, 0, fmt.Errorf("angehaltene Container können nicht vermerkt werden: %w", err)
+			}
 			if err := d.stop(ctx, c.ID, 60); err != nil {
 				e.rep.Logf("  ✕ %s anhalten fehlgeschlagen: %v", c.Name(), err)
-				_ = startAll(d, e.rep, stopped, since)
 				return nil, 0, 0, fmt.Errorf("Container %s ließ sich nicht anhalten", c.Name())
 			}
-			stopped = append(stopped, c)
 			e.rep.Logf("  ⏸ %s angehalten", c.Name())
 		}
 	}
-	defer func() {
-		if len(stopped) > 0 {
-			_ = startAll(d, e.rep, stopped, since)
-		}
-	}()
 
 	gctx := ctx
 	if len(stopped) > 0 {
@@ -829,11 +902,11 @@ func dockerRestore(ctx context.Context, ag *Agent, e *ResticEngine, r Run) (any,
 			if c.State != "running" || c.ID == self || isServerContainer(c) {
 				continue
 			}
+			stopped = append(stopped, c) // vor dem Anhalten: bei Abbruch kann Docker ihn trotzdem noch stoppen
 			if err := d.stop(ctx, c.ID, 60); err != nil {
 				_ = startAll(d, e.rep, stopped, since)
 				return nil, fmt.Errorf("%s ließ sich nicht anhalten: %v", c.Name(), err)
 			}
-			stopped = append(stopped, c)
 			e.rep.Logf("  ⏸ %s angehalten", c.Name())
 		}
 	} else if group != "" {

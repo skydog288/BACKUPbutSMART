@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,7 +21,7 @@ import (
 	"time"
 )
 
-var Version = "1.1.0" // wird beim Docker-Build aus der Datei VERSION gesetzt
+var Version = "1.1.1" // wird beim Docker-Build aus der Datei VERSION gesetzt
 
 type Config struct {
 	ServerURL   string `json:"server_url"`
@@ -108,6 +109,20 @@ func newAPI(c *Config) *API {
 	return &API{cfg: c, client: &http.Client{Timeout: 90 * time.Second, Transport: tr}}
 }
 
+// httpError: der Server hat geantwortet, aber mit einem Fehlerstatus.
+type httpError struct {
+	code int
+	msg  string
+}
+
+func (e *httpError) Error() string { return fmt.Sprintf("server antwortet %d: %s", e.code, e.msg) }
+
+// rejected: Wiederholen ist zwecklos (z. B. Lauf gelöscht oder Agent deaktiviert).
+func rejected(err error) bool {
+	var he *httpError
+	return errors.As(err, &he) && he.code >= 400 && he.code < 500 && he.code != 408 && he.code != 429
+}
+
 func (a *API) post(path string, in any, out any) error {
 	b, _ := json.Marshal(in)
 	req, err := http.NewRequest("POST", a.cfg.ServerURL+path, bytes.NewReader(b))
@@ -125,7 +140,7 @@ func (a *API) post(path string, in any, out any) error {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("server antwortet %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return &httpError{resp.StatusCode, strings.TrimSpace(string(body))}
 	}
 	if out != nil {
 		return json.Unmarshal(body, out)
@@ -230,18 +245,21 @@ func (r *Reporter) Raw(s string) {
 
 func (r *Reporter) Stats(s map[string]any) {
 	r.mu.Lock()
-	r.stats = s
+	r.stats = maps.Clone(s) // der Aufrufer ergänzt die Map später noch, während sie hier gesendet wird
 	r.dirty = true
 	r.mu.Unlock()
 }
 
-func (r *Reporter) flush(extra map[string]any) {
+// flush sendet Log und Fortschritt. Klappt es nicht, bleibt beides für den nächsten Versuch erhalten.
+func (r *Reporter) flush(extra map[string]any) error {
 	r.mu.Lock()
 	body := map[string]any{}
-	if r.buf.Len() > 0 {
-		body["log"] = r.buf.String()
+	text := r.buf.String()
+	if text != "" {
+		body["log"] = text
 		r.buf.Reset()
 	}
+	sentStats := r.dirty
 	if r.dirty {
 		body["stats"] = r.stats
 		r.dirty = false
@@ -251,18 +269,23 @@ func (r *Reporter) flush(extra map[string]any) {
 		body[k] = v
 	}
 	if len(body) == 0 {
-		return
+		return nil
 	}
-	for i := 0; i < 5; i++ {
-		if err := r.api.post(fmt.Sprintf("/api/agent/runs/%d", r.runID), body, nil); err == nil {
-			return
-		} else {
-			log.Printf("Status senden fehlgeschlagen: %v", err)
-		}
-		time.Sleep(time.Duration(i+1) * 3 * time.Second)
+	err := r.api.post(fmt.Sprintf("/api/agent/runs/%d", r.runID), body, nil)
+	if err != nil {
+		log.Printf("Status senden fehlgeschlagen: %v", err)
+		r.mu.Lock()
+		newer := r.buf.String()
+		r.buf.Reset()
+		r.buf.WriteString(text + newer)
+		r.dirty = r.dirty || sentStats
+		r.mu.Unlock()
 	}
+	return err
 }
 
+// Finish meldet das Ergebnis. Ist der Server gerade nicht erreichbar (Update, Neustart), wird es
+// bis zu 12 Stunden weiter versucht – sonst ginge das Ergebnis eines fertigen Backups verloren.
 func (r *Reporter) Finish(status string, result any) {
 	close(r.stop)
 	<-r.done
@@ -270,7 +293,14 @@ func (r *Reporter) Finish(status string, result any) {
 	if result != nil {
 		extra["result"] = result
 	}
-	r.flush(extra)
+	wait := 3 * time.Second
+	for end := time.Now().Add(12 * time.Hour); time.Now().Before(end); {
+		if err := r.flush(extra); err == nil || rejected(err) {
+			return
+		}
+		time.Sleep(wait)
+		wait = min(wait*2, time.Minute)
+	}
 }
 
 // ---------------------------------------------------------------- Ausführung
@@ -378,8 +408,19 @@ func (ag *Agent) execute(run Run) {
 					result, err = eng.Backup(ctx, run)
 				}
 			}
-			if herr := runHooks(ctx, rep, run.Job, "post_cmd"); herr != nil && err == nil {
-				err = errWarning
+			// Auch nach einem Abbruch ausführen: der Befehl macht oft rückgängig, was pre_cmd getan hat
+			// (z. B. einen angehaltenen Dienst wieder starten).
+			pctx := ctx
+			if ctx.Err() != nil {
+				var pcancel context.CancelFunc
+				pctx, pcancel = context.WithTimeout(context.Background(), 10*time.Minute)
+				defer pcancel()
+			}
+			if herr := runHooks(pctx, rep, run.Job, "post_cmd"); herr != nil {
+				rep.Logf("Warnung: %v", herr)
+				if err == nil {
+					err = errWarning
+				}
 			}
 		case "snapshots":
 			result, err = eng.Snapshots(ctx, run)
@@ -463,6 +504,10 @@ func (ag *Agent) poll(wait int) (*PollResp, error) {
 	nLight := len(ag.light)
 	nHeavy := len(ag.busy) - nLight
 	ag.mu.Unlock()
+	free, light := maxInt(0, 1-nHeavy), maxInt(0, 3-nLight)
+	if wait == 0 { // nur Verbindungstest (Befehl „status“) – keine Aufträge annehmen
+		free, light = 0, 0
+	}
 	host, _ := os.Hostname()
 	body := map[string]any{
 		"version":        Version,
@@ -473,8 +518,8 @@ func (ag *Agent) poll(wait int) (*PollResp, error) {
 		"rsync":          rsyncPath(ag.cfg) != "",
 		"docker":         dockerAvailableCached(),
 		"busy":           busy,
-		"free_slots":     maxInt(0, 1-nHeavy),
-		"light_slots":    maxInt(0, 3-nLight),
+		"free_slots":     free,
+		"light_slots":    light,
 		"wait":           wait,
 	}
 	out := &PollResp{}
@@ -600,6 +645,7 @@ func main() {
 		_ = os.MkdirAll(c.DataDir, 0o700)
 		setupLogging(c)
 		ag := &Agent{cfg: c, api: newAPI(c), busy: map[int]context.CancelFunc{}, light: map[int]bool{}}
+		go recoverStopped(c)
 		ag.loop()
 	case "status":
 		c, err := loadConfig(*cfgPath)
