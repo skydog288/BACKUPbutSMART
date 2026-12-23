@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.1.2 – 23.12.2026
+- **Kein bekanntes Standardpasswort mehr:** Die Beispiel-`docker-compose.yml` enthält kein Admin-Passwort mehr, der Server erzeugt beim ersten Start ein zufälliges (steht im Log). Verwendet ein Benutzer noch eines der alten Beispiel-Passwörter, warnt der Server bei jedem Start im Log.
+- rsync-Backups mit dem mitgelieferten rsync von macOS (openrsync) brachen sofort mit „unrecognized option“ ab.
+- Wiederherstellen aus rsync-Versionen legt die Dateien auch mit openrsync am richtigen Ort ab.
+- rsync-Ziele: Versionen lassen sich auch durchsuchen, wenn das Ziel auf macOS oder auf einem NAS mit BusyBox liegt (bisher blieb die Ansicht leer).
+- Images werden erst veröffentlicht, wenn die Funktionstests bestanden sind.
+
 ## 1.1.1 – 23.12.2026
 Fehlerbehebungen für Server und Agent – bitte beides aktualisieren.
 

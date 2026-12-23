@@ -1,10 +1,10 @@
 # BACKUPbutSMART – Server
 # Start:  docker compose up -d   →  http://<host>:8080
-# Erstes Admin-Passwort: unten setzen ODER im Log nachsehen (docker compose logs backupbutsmart)
+# Das erste Admin-Passwort wird zufällig erzeugt und steht im Log:  docker compose logs backupbutsmart
 services:
   backupbutsmart:
     # Fertiges, öffentliches Image (amd64/arm64), alternativ "build: ." verwenden, um lokal zu bauen.
-    # Empfohlen: feste Version eintragen (z. B. :1.1.1) und bewusst aktualisieren.
+    # Empfohlen: feste Version eintragen (z. B. :1.1.2) und bewusst aktualisieren.
     # :1.1 bekommt automatisch Fehlerbehebungen innerhalb von 1.1.x, :latest immer das Neueste.
     image: ghcr.io/skydog288/backupbutsmart:latest
     # build: .
@@ -15,7 +15,7 @@ services:
     environment:
       TZ: Europe/Berlin
       BBS_ADMIN_USER: admin
-      BBS_ADMIN_PASSWORD: "BitteAendern!2026"   # nur beim allerersten Start verwendet
+      # BBS_ADMIN_PASSWORD: ""                  # eigenes erstes Passwort statt eines zufälligen (nur beim allerersten Start)
       # BBS_COOKIE_SECURE: "1"                  # setzen, wenn nur noch per HTTPS (Reverse Proxy) erreichbar
       # BBS_ACCESS_LOG: "quiet"                 # quiet (Standard) | full (alles) | errors (nur Fehler)
     volumes:

@@ -223,3 +223,4 @@ check(not hooks, "Abschaltbar in den Einstellungen")
 
 agent.terminate()
 print("\nERGEBNIS:", "ALLES OK" if not fails else f"{len(fails)} Fehler: {fails}")
+raise SystemExit(1 if fails else 0)

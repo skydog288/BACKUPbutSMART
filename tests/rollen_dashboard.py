@@ -169,3 +169,4 @@ check(httpx.get(S + "/api/ha/status", headers={"Authorization": "Bearer " + t["t
 
 agent.terminate()
 print("\nERGEBNIS:", "ALLES OK" if not fails else f"{len(fails)} Fehler: {fails}")
+raise SystemExit(1 if fails else 0)

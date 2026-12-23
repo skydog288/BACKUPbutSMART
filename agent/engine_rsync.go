@@ -139,7 +139,7 @@ func (e *RsyncEngine) Backup(ctx context.Context, r Run) (any, error) {
 	}
 	ts := time.Now().Format(tsLayout)
 	partial := path.Join(base, ts+".partial")
-	a := []string{"-a", "--relative", "--delete", "--numeric-ids", "--stats", "--no-human-readable",
+	a := []string{"-a", "--relative", "--delete", "--numeric-ids", "--stats",
 		"--partial"}
 	if boolParam(r.Job.Options, "one_file_system", false) {
 		a = append(a, "--one-file-system")
@@ -279,13 +279,13 @@ func (e *RsyncEngine) Ls(ctx context.Context, r Run) (any, error) {
 		return nil, fmt.Errorf("ungültige Version")
 	}
 	dir := path.Clean("/" + strParam(r.Params, "path"))
-	full := path.Join(e.base(r), snap) + dir
+	full := path.Join(e.base(r), snap, dir)
 	// zwei Ebenen auf einmal lesen, damit Unterordner sofort angezeigt werden
-	out, err := e.sh(ctx, "find "+shq(full)+` -mindepth 1 -maxdepth 2 -printf '%y\t%s\t%T@\t%P\n' 2>/dev/null | head -n 20000`)
+	out, err := e.sh(ctx, listScript(full))
 	if err != nil {
-		return nil, fmt.Errorf("%s", lastLines(out, 3))
+		return nil, fmt.Errorf("Version lesen fehlgeschlagen: %s", lastLines(out, 3))
 	}
-	byDir := readFindListing(out, dir)
+	byDir := readFindListing(out, full, dir)
 	entries := byDir[dir]
 	if entries == nil {
 		entries = []fsEntry{}
@@ -301,6 +301,21 @@ func (e *RsyncEngine) Ls(ctx context.Context, r Run) (any, error) {
 		}
 	}
 	return map[string]any{"path": dir, "entries": entries, "children": children}, nil
+}
+
+// listScript listet zwei Ebenen unter dir als Zeilen "Typ<Tab>Größe<Tab>Zeit<Tab>Pfad". find -printf gibt es
+// nur bei GNU, macOS/BSD und BusyBox (viele NAS) brauchen stat – dort steht als Typ der Dateimodus in Hex.
+// Der Umweg über /bin/sh ist nötig, weil die Anmelde-Shell auf dem Ziel z. B. fish oder csh sein kann.
+func listScript(dir string) string {
+	find := "find " + shq(dir) + " -mindepth 1 -maxdepth 2 "
+	tail := " 2>/dev/null | head -n 20000\n"
+	return "/bin/sh -c " + shq("if find / -maxdepth 0 -printf x >/dev/null 2>&1; then\n"+
+		find+`-printf '%y\t%s\t%T@\t%p\n'`+tail+
+		"elif stat -c %f / >/dev/null 2>&1; then\n"+
+		find+"-exec stat -c '%f\t%s\t%Y\t%n' {} +"+tail+
+		"elif stat -f %Xp / >/dev/null 2>&1; then\n"+
+		find+"-exec stat -f '%Xp\t%z\t%m\t%N' {} +"+tail+
+		"else echo 'weder find -printf noch stat auf dem Ziel verfügbar'; exit 1; fi")
 }
 
 func (e *RsyncEngine) Restore(ctx context.Context, r Run) (any, error) {
@@ -326,17 +341,25 @@ func (e *RsyncEngine) Restore(ctx context.Context, r Run) (any, error) {
 		}
 	}
 	root := path.Join(e.base(r), snap)
-	a := []string{"-a", "--relative", "--numeric-ids", "--stats", "--no-human-readable"}
+	a := []string{"-a", "--relative", "--numeric-ids", "--stats"}
 	if e.remote() {
 		a = append(a, "-e", e.sshE())
 	}
+	// Der Pfad ab "/./" soll im Ziel landen. openrsync (macOS) kennt diese Markierung nicht und würde den
+	// ganzen Versionspfad anlegen – dort deshalb aus dem Versionsordner heraus mit relativen Pfaden arbeiten.
+	dir, prefix := "", root+"/."
+	if !e.remote() {
+		dir, prefix = root, "."
+	} else if v, _ := e.sh(ctx, "rsync --version"); strings.Contains(v, "openrsync") {
+		a = append(a, "--rsync-path=cd "+shq(root)+" && rsync")
+		prefix = "."
+	}
 	for _, it := range items {
-		it = path.Clean("/" + it)
-		a = append(a, e.dest(root+"/."+it))
+		a = append(a, e.dest(prefix+path.Clean("/"+it)))
 	}
 	a = append(a, strings.TrimRight(target, "/")+"/")
 	e.rep.Logf("Stelle Version %s nach %s wieder her …", snap, target)
-	code, _ := runStream(ctx, nil, func(isErr bool, line string) {
+	code, _ := runStreamIn(ctx, dir, nil, func(isErr bool, line string) {
 		if strings.TrimSpace(line) != "" {
 			e.rep.Raw(line + "\n")
 		}

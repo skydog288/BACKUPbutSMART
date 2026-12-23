@@ -30,7 +30,7 @@ def _read_file(name, default=""):
 VERSION = _read_file("VERSION", "0.0.0").strip()
 # Letzte Version, in der sich der Agent geändert hat. Ältere Agents gelten als „Update verfügbar“.
 # Bei reinen Server-Updates hier NICHT erhöhen, sonst werden alle Agents unnötig als veraltet markiert.
-AGENT_CURRENT = "1.1.1"
+AGENT_CURRENT = "1.1.2"
 DOWNLOADS = os.environ.get("BBS_DOWNLOADS", os.path.join(os.path.dirname(BASE), "downloads"))
 ONLINE_SECONDS = 120
 
@@ -101,6 +101,8 @@ MIN_AGENT = {}   # z. B. {"s3": "1.1.0"} – Zieltypen, die einen neueren Agent 
 MIN_AGENT_KIND = {"storagebox": "1.1.0"}  # z. B. {"docker": "1.1.0"} – Auftragsarten, die einen neueren Agent brauchen
 KINDS_TASK = {"snapshots", "ls", "restore", "check", "unlock", "verify"}
 KINDS_RESTORE_ROLE = {"snapshots", "ls", "restore"}   # darf die Rolle „Wiederherstellen“
+# standen bis 1.1.1 als Beispiel in den Compose-Dateien und sind damit öffentlich bekannt
+EXAMPLE_PASSWORDS = ("BitteAendern!2026", "BitteSofortAendern!")
 ROLES = {"admin": "Administrator", "restore": "Wiederherstellen", "viewer": "Nur lesen"}
 
 
@@ -121,6 +123,10 @@ def startup():
             log.warning("Erster Start: Benutzer '%s' mit Passwort '%s' angelegt.", user, pw)
         log.warning("Bitte nach dem Login unter Einstellungen ändern!")
         log.warning("=" * 60)
+    for u in db.q("SELECT username,pw_hash FROM users"):
+        if any(security.verify_password(p, u["pw_hash"]) for p in EXAMPLE_PASSWORDS):
+            log.warning("SICHERHEIT: Benutzer '%s' verwendet noch das öffentlich bekannte Beispiel-Passwort. "
+                        "Bitte unter Einstellungen ändern!", u["username"])
     scheduler.start()
 
 
