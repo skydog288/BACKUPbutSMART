@@ -29,6 +29,7 @@ func checkVersions(t *testing.T) {
 	must(os.MkdirAll(filepath.Join(src, "ordner", "tief"), 0o755))
 	must(os.WriteFile(filepath.Join(src, "grüße [1].txt"), []byte("hallo"), 0o644))
 	must(os.WriteFile(filepath.Join(src, "ordner", "leer"), nil, 0o644))
+	must(os.WriteFile(filepath.Join(src, "ordner", "groß"), make([]byte, 1234567), 0o644))
 	must(os.Symlink("ordner", filepath.Join(src, "link")))
 
 	rep := &Reporter{}
@@ -39,7 +40,15 @@ func checkVersions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Backup: %v\n%s", err, rep.buf.String())
 	}
-	snap := res.(map[string]any)["snapshot_id"].(string)
+	t.Logf("rsync-Ausgabe:\n%s", rep.buf.String())
+	stats := res.(map[string]any)
+	snap := stats["snapshot_id"].(string)
+	// rsync zählt je nach Version auch die Länge symbolischer Links mit
+	for _, k := range []string{"total_bytes_processed", "data_added"} {
+		if n := toF(stats[k]); n < 1234572 || n > 1234600 {
+			t.Errorf("%s = %v", k, stats[k])
+		}
+	}
 
 	r.Params = map[string]any{"snapshot": snap, "path": src}
 	res, err = e.Ls(ctx, r)
@@ -56,7 +65,7 @@ func checkVersions(t *testing.T) {
 	if f.Size != 5 || f.Path != filepath.Join(src, f.Name) || f.MTime < "2020" {
 		t.Errorf("Größe, Pfad oder Zeit falsch: %+v", f)
 	}
-	if kids := m["children"].(map[string][]fsEntry)[filepath.Join(src, "ordner")]; len(kids) != 2 {
+	if kids := m["children"].(map[string][]fsEntry)[filepath.Join(src, "ordner")]; len(kids) != 3 {
 		t.Errorf("Unterordner: %+v", kids)
 	}
 	r.Params["path"] = "/"
