@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -240,28 +241,45 @@ func (idx *snapIndex) listing(dir string) map[string]any {
 	return map[string]any{"path": dir, "entries": entries, "children": children}
 }
 
-// readFindListing parst `find -printf '%y\t%s\t%T@\t%P\n'` relativ zu base.
-func readFindListing(out, base string) map[string][]fsEntry {
+// entryType deutet den Typ aus listScript: Buchstabe (find -printf) oder Dateimodus in Hex (stat).
+func entryType(s string) string {
+	if m, err := strconv.ParseUint(s, 16, 32); err == nil && len(s) > 1 {
+		switch m & 0o170000 {
+		case 0o040000:
+			return "dir"
+		case 0o120000:
+			return "symlink"
+		}
+		return "file"
+	}
+	switch s {
+	case "d":
+		return "dir"
+	case "l":
+		return "symlink"
+	}
+	return "file"
+}
+
+// readFindListing parst die Ausgabe von listScript(root) und liefert die Pfade relativ zu base.
+func readFindListing(out, root, base string) map[string][]fsEntry {
 	res := map[string][]fsEntry{}
 	sc := bufio.NewScanner(strings.NewReader(out))
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
 	for sc.Scan() {
 		f := strings.SplitN(sc.Text(), "\t", 4)
-		if len(f) < 4 || f[3] == "" {
+		if len(f) < 4 {
 			continue
 		}
-		typ := "file"
-		switch f[0] {
-		case "d":
-			typ = "dir"
-		case "l":
-			typ = "symlink"
+		rel, ok := strings.CutPrefix(f[3], root+"/")
+		if !ok || rel == "" {
+			continue
 		}
 		var size, mt float64
 		fmt.Sscan(f[1], &size)
 		fmt.Sscan(f[2], &mt)
-		full := path.Join(base, f[3])
-		fe := fsEntry{Name: path.Base(full), Path: full, Type: typ, Size: size, MTime: time.Unix(int64(mt), 0).Format(time.RFC3339)}
+		full := path.Join(base, rel)
+		fe := fsEntry{Name: path.Base(full), Path: full, Type: entryType(f[0]), Size: size, MTime: time.Unix(int64(mt), 0).Format(time.RFC3339)}
 		parent := path.Dir(full)
 		res[parent] = append(res[parent], fe)
 	}

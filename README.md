@@ -5,7 +5,7 @@
 **Zentral verwaltete, deduplizierte Backups für Linux, Windows und macOS**<br>
 mit WebUI, Zeitplänen, Wiederherstellung per Klick, Docker-Sicherung und Benachrichtigungen.
 
-[![Version](https://img.shields.io/badge/Version-1.1.1-ff8a1f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.1.2-ff8a1f)](CHANGELOG.md)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-3b82f6)](LICENSE)
 ![Agents: Linux, Windows, macOS](https://img.shields.io/badge/Agents-Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-22c55e)
 [![Docker-Image](https://img.shields.io/badge/ghcr.io-backupbutsmart-0ea5e9?logo=docker&logoColor=white)](https://github.com/users/skydog288/packages/container/package/backupbutsmart)
@@ -59,13 +59,17 @@ Der Server läuft als Docker-Container. Das Image `ghcr.io/skydog288/backupbutsm
 curl -fsSLO https://raw.githubusercontent.com/skydog288/BACKUPbutSMART/main/docker-compose.yml
 ```
 
-In der Datei `BBS_ADMIN_PASSWORD` setzen, dann starten:
-
 ```bash
 docker compose up -d
 ```
 
-1. WebUI öffnen: `http://<docker-host>:8080` und mit `admin` und dem Passwort aus `BBS_ADMIN_PASSWORD` anmelden. Ohne Angabe steht ein zufälliges Passwort im Log (`docker compose logs backupbutsmart`).
+Beim ersten Start erzeugt der Server ein zufälliges Admin-Passwort und schreibt es ins Log:
+
+```bash
+docker compose logs backupbutsmart
+```
+
+1. WebUI öffnen: `http://<docker-host>:8080` und mit `admin` und dem Passwort aus dem Log anmelden. Wer lieber selbst eines vorgibt, setzt vor dem ersten Start `BBS_ADMIN_PASSWORD`.
 2. Passwort unter *Einstellungen* ändern.
 3. *Ziele → Ziel hinzufügen*, dann *Agents → Agent hinzufügen*, dann *Backup-Jobs → Job anlegen*.
 
@@ -86,7 +90,7 @@ In Dockhand oder Portainer einfach den Inhalt der [`docker-compose.yml`](docker-
 <details>
 <summary><b>Version festlegen und aktualisieren</b></summary>
 
-Jedes Image gibt es als `:latest`, als feste Version (z. B. `:1.1.1`) und als `:1.1` (bekommt nur Fehlerbehebungen innerhalb von 1.1.x). Empfohlen: in der Compose-Datei eine feste Version eintragen und bewusst aktualisieren – dann weißt du immer, was läuft, und kannst bei Problemen zurück. Was sich geändert hat, steht in [CHANGELOG.md](CHANGELOG.md) und in der WebUI unter *Einstellungen → Version*.
+Jedes Image gibt es als `:latest`, als feste Version (z. B. `:1.1.2`) und als `:1.1` (bekommt nur Fehlerbehebungen innerhalb von 1.1.x). Empfohlen: in der Compose-Datei eine feste Version eintragen und bewusst aktualisieren – dann weißt du immer, was läuft, und kannst bei Problemen zurück. Was sich geändert hat, steht in [CHANGELOG.md](CHANGELOG.md) und in der WebUI unter *Einstellungen → Version*.
 
 </details>
 
@@ -373,7 +377,7 @@ Benutzer oder Passwort im Ziel passen nicht zur `.htpasswd` auf dem REST-Server.
 ```
 agent/            Go-Agent für Linux, Windows und macOS
 server/app/       FastAPI-Server, SQLite, Zeitplaner, WebUI (static/) und Installer
-tests/            Funktionstests gegen einen laufenden Server
+tests/            Funktionstests, z. B. `sudo tests/ci.sh robustheit` (laufen auch vor jedem Image-Build)
 website/          Projektseite
 docs/screenshots/ Bilder für diese README (mit Beispieldaten)
 Dockerfile        baut alle Agents und den Server in ein Image

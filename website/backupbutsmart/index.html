@@ -329,15 +329,15 @@ footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--m
     <ol class="steps">
       <li><div class="step">
         <h3>Server starten</h3>
-        <p>Lade die <a href="docker-compose.yml" download>docker-compose.yml</a> herunter, setze darin ein Admin-Passwort und starte den Container – oder lege ihn in Portainer bzw. Dockhand als Stack an.</p>
+        <p>Lade die <a href="docker-compose.yml" download>docker-compose.yml</a> herunter und starte den Container – oder lege ihn in Portainer bzw. Dockhand als Stack an.</p>
         <div class="term"><pre><span class="p">$</span> curl -fsSLO https://itbutsmart.de/backupbutsmart/docker-compose.yml
-<span class="p">$</span> nano docker-compose.yml   <span class="k"># BBS_ADMIN_PASSWORD setzen</span>
-<span class="p">$</span> docker compose up -d</pre><button class="copy" type="button">Kopieren</button></div>
+<span class="p">$</span> docker compose up -d
+<span class="p">$</span> docker compose logs backupbutsmart   <span class="k"># zeigt das Admin-Passwort</span></pre><button class="copy" type="button">Kopieren</button></div>
         <p class="hint">Die WebUI ist danach unter <b>http://&lt;docker-host&gt;:8080</b> erreichbar. Das Image liegt unter <code>ghcr.io/skydog288/backupbutsmart</code> für amd64 und arm64.</p>
       </div></li>
       <li><div class="step">
         <h3>Anmelden und Passwort ändern</h3>
-        <p>Mit <code>admin</code> und dem Passwort aus der Compose-Datei anmelden, dann unter <b>Einstellungen</b> ein eigenes Passwort setzen. Läuft der Server hinter einem Reverse Proxy, dort auch die öffentliche Adresse eintragen.</p>
+        <p>Mit <code>admin</code> und dem Passwort aus dem Log anmelden, dann unter <b>Einstellungen</b> ein eigenes Passwort setzen. Läuft der Server hinter einem Reverse Proxy, dort auch die öffentliche Adresse eintragen.</p>
       </div></li>
       <li><div class="step">
         <h3>Ziel anlegen</h3>

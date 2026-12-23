@@ -91,3 +91,4 @@ d = c.get("/api/dashboard").json(); print("dashboard runs24", d["runs24"], "adde
 print("Benachrichtigung/Jobs next_run:", [x["next_run"] for x in jobs][:2])
 agent.terminate()
 print("ALLES OK" if ok else "FEHLER")
+sys.exit(0 if ok else 1)

@@ -1,6 +1,6 @@
 # BACKUPbutSMART – Server mit WebUI
 # Start:  docker compose up -d   →  http://<docker-host>:8080
-# Admin-Passwort unten setzen (wird nur beim allerersten Start verwendet) und nach dem Login ändern.
+# Das erste Admin-Passwort wird zufällig erzeugt und steht im Log:  docker compose logs backupbutsmart
 services:
   backupbutsmart:
     image: ghcr.io/skydog288/backupbutsmart:latest
@@ -11,7 +11,7 @@ services:
     environment:
       TZ: Europe/Berlin
       BBS_ADMIN_USER: admin
-      BBS_ADMIN_PASSWORD: "BitteSofortAendern!"
+      # BBS_ADMIN_PASSWORD: ""   # eigenes erstes Passwort statt eines zufälligen (nur beim allerersten Start)
       # BBS_COOKIE_SECURE: "1"   # setzen, wenn die WebUI nur noch per HTTPS erreichbar ist
     volumes:
       - bbs-data:/data

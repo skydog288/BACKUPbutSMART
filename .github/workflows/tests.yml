@@ -1,0 +1,62 @@
+name: Tests
+
+on:
+  push:
+    branches-ignore: [main]   # main und Tags prüft docker.yml vor dem Veröffentlichen
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  agent:
+    # Pull Requests aus diesem Repository sind schon durch den Push geprüft
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rsync busybox
+      - name: Agent prüfen
+        working-directory: agent
+        run: |
+          for os in linux windows darwin; do GOOS=$os go vet ./...; done
+          go test -v ./...
+
+  server:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [robustheit, docker_backup, rollen_dashboard, verify_selfbackup, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: restic, rsync, sshd und Python-Pakete installieren
+        run: |
+          sudo apt-get update && sudo apt-get install -y rsync openssh-server
+          curl -fsSL -o /tmp/restic.bz2 https://github.com/restic/restic/releases/download/v0.18.1/restic_0.18.1_linux_amd64.bz2
+          echo "680838f19d67151adba227e1570cdd8af12c19cf1735783ed1ba928bc41f363d  /tmp/restic.bz2" | sha256sum -c
+          bunzip2 /tmp/restic.bz2
+          sudo install -m 755 /tmp/restic /usr/local/bin/restic
+          pip install -r server/requirements.txt httpx
+      - name: Testreihe ${{ matrix.suite }}
+        run: sudo env "PATH=$PATH" "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" tests/ci.sh ${{ matrix.suite }}

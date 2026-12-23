@@ -152,3 +152,4 @@ check(" 401" in log, "Fehler (401) werden weiter protokolliert")
 
 agent.terminate()
 print("\nERGEBNIS:", "ALLES OK" if not fails else f"{len(fails)} Fehler: {fails}")
+raise SystemExit(1 if fails else 0)
