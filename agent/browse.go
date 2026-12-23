@@ -169,7 +169,7 @@ func (e *ResticEngine) snapshotIndex(ctx context.Context, snap string) (*snapInd
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	start := time.Now()
-	_, _ = runStream(cctx, e.env, func(isErr bool, line string) {
+	code, _ := runStream(cctx, e.env, func(isErr bool, line string) {
 		if isErr || tooBig || !strings.HasPrefix(line, "{") {
 			return
 		}
@@ -193,7 +193,7 @@ func (e *ResticEngine) snapshotIndex(ctx context.Context, snap string) (*snapInd
 	if tooBig {
 		return nil, nil // zu groß – Aufrufer liest dann direkt
 	}
-	if n == 0 {
+	if n == 0 || code != 0 { // unvollständige Liste nicht zwischenspeichern
 		return nil, fmt.Errorf("Snapshot konnte nicht gelesen werden")
 	}
 	for k := range idx.dirs {

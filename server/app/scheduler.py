@@ -13,10 +13,11 @@ from . import db, notify
 
 log = logging.getLogger("bbs.scheduler")
 TZ = ZoneInfo(os.environ.get("TZ", "Europe/Berlin"))
-AGENT_STALE = 15 * 60
+AGENT_STALE = 15 * 60  # laufender Job ohne Lebenszeichen -> fehlgeschlagen
+_started = time.time()
 _online = set()
 _last_stale_check = 0.0
-VERIFY_INTERVALS = {"off": None, "weekly": 7, "monthly": 30}  # laufender Job ohne Lebenszeichen -> fehlgeschlagen
+VERIFY_INTERVALS = {"off": None, "weekly": 7, "monthly": 30}
 
 
 def enqueue(kind, agent_id, job_id=None, target_id=None, params=None, trigger="manual"):
@@ -55,10 +56,15 @@ def tick():
         enqueue("backup", job["agent_id"], job["id"], job["target_id"], trigger="schedule")
         log.info("Geplanter Lauf für Job %s angelegt", job["name"])
 
-    # hängende Läufe abräumen
+    # War der Server selbst aus, konnten sich die Agents nicht melden: Zeit erst ab Serverstart zählen
+    def seen(ts):
+        return max(ts or 0, _started)
+
+    # hängende Läufe abräumen (params.lost: meldet sich der Agent doch noch, läuft der Auftrag weiter)
     for r in db.q("SELECT r.*, a.last_seen FROM runs r JOIN agents a ON a.id=r.agent_id WHERE r.status='running'"):
-        if (r["last_seen"] or 0) < now - AGENT_STALE:
-            db.x("UPDATE runs SET status='failed', finished=?, log=log || ? WHERE id=?",
+        if seen(r["last_seen"]) < now - AGENT_STALE:
+            db.x("UPDATE runs SET status='failed', finished=?, log=COALESCE(log,'') || ?, "
+                 "params=json_set(COALESCE(params,'{}'),'$.lost',1) WHERE id=?",
                  (now, "\n[server] Agent meldet sich nicht mehr – Lauf als fehlgeschlagen markiert.\n", r["id"]))
             db.bump()
             notify.run_finished(db.q1("SELECT * FROM runs WHERE id=?", (r["id"],)))
@@ -70,7 +76,12 @@ def tick():
     # alte Hilfsläufe (snapshots/ls) nach 1 Tag, Verlauf nach Einstellung löschen
     db.x("DELETE FROM runs WHERE kind IN ('snapshots','ls','browse','docker_ls') AND created < ?", (now - 86400,))
     keep_days = int(db.get_setting("history_days", 90) or 90)
-    db.x("DELETE FROM runs WHERE created < ? AND status NOT IN ('queued','running')", (now - keep_days * 86400,))
+    # Der letzte Lauf und der letzte erfolgreiche Lauf jeder Art bleiben: Ampel, Überfällig-Warnung und
+    # Fälligkeit des Wiederherstellungstests hängen daran.
+    db.x("DELETE FROM runs WHERE created < ? AND status NOT IN ('queued','running') "
+         "AND id NOT IN (SELECT MAX(id) FROM runs WHERE status NOT IN ('queued','running') GROUP BY job_id, kind) "
+         "AND id NOT IN (SELECT MAX(id) FROM runs WHERE status IN ('success','warning') GROUP BY job_id, kind)",
+         (now - keep_days * 86400,))
 
     # Server-Sicherung nach Zeitplan
     sb = db.get_setting("selfbackup", {}) or {}
@@ -101,7 +112,7 @@ def tick():
     if cfg.get("agent_offline", True) and cfg.get("url"):
         warned = db.get_setting("offline_warned", []) or []
         for a in db.q("SELECT * FROM agents WHERE enabled=1"):
-            off = (a["last_seen"] or 0) < now - 3600
+            off = seen(a["last_seen"]) < now - 3600
             if off and a["id"] not in warned:
                 notify.send("BACKUPbutSMART", f"🔌 Agent **{a['name']}** ist seit über einer Stunde offline.")
                 warned.append(a["id"])

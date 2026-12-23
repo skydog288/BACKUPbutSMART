@@ -5,7 +5,7 @@
 **Zentral verwaltete, deduplizierte Backups für Linux, Windows und macOS**<br>
 mit WebUI, Zeitplänen, Wiederherstellung per Klick, Docker-Sicherung und Benachrichtigungen.
 
-[![Version](https://img.shields.io/badge/Version-1.0.0-ff8a1f)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.1.1-ff8a1f)](CHANGELOG.md)
 [![Lizenz: MIT](https://img.shields.io/badge/Lizenz-MIT-3b82f6)](LICENSE)
 ![Agents: Linux, Windows, macOS](https://img.shields.io/badge/Agents-Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-22c55e)
 [![Docker-Image](https://img.shields.io/badge/ghcr.io-backupbutsmart-0ea5e9?logo=docker&logoColor=white)](https://github.com/users/skydog288/packages/container/package/backupbutsmart)
@@ -86,7 +86,7 @@ In Dockhand oder Portainer einfach den Inhalt der [`docker-compose.yml`](docker-
 <details>
 <summary><b>Version festlegen und aktualisieren</b></summary>
 
-Jedes Image gibt es als `:latest`, als feste Version (z. B. `:1.0.0`) und als `:1.0` (bekommt nur Fehlerbehebungen innerhalb von 1.0.x). Empfohlen: in der Compose-Datei eine feste Version eintragen und bewusst aktualisieren – dann weißt du immer, was läuft, und kannst bei Problemen zurück. Was sich geändert hat, steht in [CHANGELOG.md](CHANGELOG.md) und in der WebUI unter *Einstellungen → Version*.
+Jedes Image gibt es als `:latest`, als feste Version (z. B. `:1.1.1`) und als `:1.1` (bekommt nur Fehlerbehebungen innerhalb von 1.1.x). Empfohlen: in der Compose-Datei eine feste Version eintragen und bewusst aktualisieren – dann weißt du immer, was läuft, und kannst bei Problemen zurück. Was sich geändert hat, steht in [CHANGELOG.md](CHANGELOG.md) und in der WebUI unter *Einstellungen → Version*.
 
 </details>
 

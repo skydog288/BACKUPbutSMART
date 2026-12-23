@@ -40,7 +40,7 @@ const ago = (ts) => {
   if (s < 86400) return `vor ${Math.floor(s / 3600)} Std.`; return `vor ${Math.floor(s / 86400)} Tagen`;
 };
 const STATUS = { success: "Erfolgreich", warning: "Warnung", failed: "Fehlgeschlagen", running: "Läuft", queued: "Wartet", cancelled: "Abgebrochen" };
-const KIND = { backup: "Backup", restore: "Wiederherstellung", check: "Prüfung", snapshots: "Snapshots", ls: "Durchsuchen", unlock: "Entsperren", install_restserver: "REST-Server-Installation", verify: "Wiederherstellungstest", selfbackup: "Server-Sicherung" };
+const KIND = { backup: "Backup", restore: "Wiederherstellung", check: "Prüfung", snapshots: "Snapshots", ls: "Durchsuchen", unlock: "Entsperren", storagebox_key: "Storage-Box-Einrichtung", install_restserver: "REST-Server-Installation", verify: "Wiederherstellungstest", selfbackup: "Server-Sicherung" };
 const TTYPE = { local: "NAS / Ordner", sftp: "SFTP / SSH", rest: "REST-Server", s3: "S3 / Cloud", rsync: "rsync" };
 const badge = (s) => `<span class="badge ${esc(s)}">${esc(STATUS[s] || s)}</span>`;
 const osName = (o) => ({ windows: "Windows", linux: "Linux", darwin: "macOS" }[o] || o || "–");
@@ -404,7 +404,7 @@ pages.agents = async () => {
       </tbody></table>` : `<div class="empty">Noch kein Agent registriert. Klicke auf „Agent hinzufügen“.</div>`}</div>`;
     $("#addAgent").onclick = addAgent;
     $$("[data-ren]").forEach((b) => b.onclick = async () => {
-      const n = prompt("Neuer Name (wird auch als restic-Hostname verwendet):", b.dataset.name);
+      const n = prompt("Neuer Name (nur Anzeige – bestehende Jobs und ihre Versionen bleiben erhalten):", b.dataset.name);
       if (n) { await api("/api/agents/" + b.dataset.ren, { method: "PATCH", body: { name: n } }); load(); }
     });
     $$("[data-tog]").forEach((b) => b.onclick = async () => { await api("/api/agents/" + b.dataset.tog, { method: "PATCH", body: { enabled: b.dataset.en !== "1" } }); load(); });
@@ -1227,7 +1227,7 @@ pages.settings = async () => {
   const save = async () => api("/api/settings", { method: "PUT", body: {
     public_url: f.public_url.value.trim(), history_days: +f.history_days.value, poll_interval: +f.poll_interval.value,
     notify: { url: f.nurl.value.trim(), on: f.non.value, agent_offline: f.noff.checked, stale: f.nstale.checked } } });
-  f.onsubmit = async (e) => { e.preventDefault(); await save(); toast("Gespeichert"); };
+  f.onsubmit = async (e) => { e.preventDefault(); try { await save(); toast("Gespeichert"); } catch (err) { toast(err.message, true); } };
   $("#tn").onclick = async () => { try { await save(); await api("/api/settings/test-notify", { method: "POST" }); toast("Testnachricht gesendet"); } catch (e) { toast(e.message, true); } };
   bindPw();
   $("#addU").onclick = () => editUser(null, us.roles, agents);

@@ -140,7 +140,7 @@ func (e *RsyncEngine) Backup(ctx context.Context, r Run) (any, error) {
 	ts := time.Now().Format(tsLayout)
 	partial := path.Join(base, ts+".partial")
 	a := []string{"-a", "--relative", "--delete", "--numeric-ids", "--stats", "--no-human-readable",
-		"--partial", "--info=stats2"}
+		"--partial"}
 	if boolParam(r.Job.Options, "one_file_system", false) {
 		a = append(a, "--one-file-system")
 	}

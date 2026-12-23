@@ -99,6 +99,10 @@ MIGRATIONS = [
     ("users", "role", "TEXT NOT NULL DEFAULT 'admin'"),     # admin | restore | viewer
     ("users", "agent_ids", "TEXT"),                         # JSON-Liste erlaubter Agents, NULL = alle
     ("agents", "docker", "INTEGER DEFAULT 0"),              # Docker auf dem Rechner erreichbar
+    # Unter diesen Namen liegen die Versionen auf dem Ziel (restic-Host bzw. rsync-Ordner). Sie bleiben beim
+    # Umbenennen von Agent oder Job gleich, sonst wären die bisherigen Versionen nicht mehr auffindbar.
+    ("jobs", "repo_host", "TEXT"),
+    ("jobs", "repo_name", "TEXT"),
 ]
 
 
@@ -107,6 +111,8 @@ def _migrate(c):
         cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
         if col not in cols:
             c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+    c.execute("UPDATE jobs SET repo_host=(SELECT name FROM agents WHERE id=jobs.agent_id) WHERE repo_host IS NULL")
+    c.execute("UPDATE jobs SET repo_name=name WHERE repo_name IS NULL")
 
 
 def conn() -> sqlite3.Connection:

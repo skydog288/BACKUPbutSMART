@@ -154,7 +154,7 @@ func (e *ResticEngine) Verify(ctx context.Context, r Run) (any, error) {
 	defer os.RemoveAll(tmp)
 	a := []string{"restore", sid, "--target", tmp, "--verify", "--no-lock"}
 	for _, f := range chosen {
-		a = append(a, "--include", f.Path)
+		a = append(a, "--include", globEscape(f.Path))
 	}
 	rout, err := e.run(ctx, a...)
 	if err != nil {
