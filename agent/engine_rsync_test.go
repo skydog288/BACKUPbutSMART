@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // checkVersions sichert, durchsucht und stellt mit dem rsync und find des jeweiligen Systems wieder her.
@@ -75,13 +76,48 @@ func checkVersions(t *testing.T) {
 		t.Errorf("Wurzel: %d Einträge statt 1", n)
 	}
 
-	out := filepath.Join(tmp, "zurück")
-	r.Params = map[string]any{"snapshot": snap, "paths": []any{f.Path}, "target_dir": out}
-	if _, err := e.Restore(ctx, r); err != nil {
-		t.Fatalf("Restore: %v\n%s", err, rep.buf.String())
+	// zweite Version: Unverändertes verlinkt, Ausschlüsse beachtet, Gelöschtes nur in der alten Version
+	time.Sleep(1100 * time.Millisecond)
+	must(os.WriteFile(filepath.Join(src, "weg.tmp"), []byte("x"), 0o644))
+	must(os.Remove(filepath.Join(src, "ordner", "leer")))
+	r.Job.Excludes = []string{"*.tmp"}
+	res, err = e.Backup(ctx, r)
+	if err != nil {
+		t.Fatalf("2. Backup: %v\n%s", err, rep.buf.String())
 	}
-	if b, _ := os.ReadFile(filepath.Join(out, f.Path)); string(b) != "hallo" {
-		t.Errorf("wiederhergestellt: %q", b)
+	snap2 := res.(map[string]any)["snapshot_id"].(string)
+	old, cur := filepath.Join(e.base(r), snap)+src, filepath.Join(e.base(r), snap2)+src
+	i1, err := os.Stat(filepath.Join(old, "ordner", "groß"))
+	must(err)
+	i2, err := os.Stat(filepath.Join(cur, "ordner", "groß"))
+	must(err)
+	if !os.SameFile(i1, i2) {
+		t.Error("unveränderte Datei nicht verlinkt")
+	}
+	exists := func(p string) bool { _, err := os.Lstat(p); return err == nil }
+	if exists(filepath.Join(cur, "weg.tmp")) || exists(filepath.Join(cur, "ordner", "leer")) || !exists(filepath.Join(old, "ordner", "leer")) {
+		t.Error("Ausschluss oder gelöschte Datei falsch behandelt")
+	}
+
+	// Wiederherstellen: einzelne Datei, dann alles
+	restore := func(name string, paths ...any) string {
+		out := filepath.Join(tmp, name)
+		r.Params = map[string]any{"snapshot": snap, "paths": paths, "snap_paths": []any{src}, "target_dir": out}
+		if _, err := e.Restore(ctx, r); err != nil {
+			t.Fatalf("Restore: %v\n%s", err, rep.buf.String())
+		}
+		if b, _ := os.ReadFile(filepath.Join(out, f.Path)); string(b) != "hallo" {
+			t.Errorf("%s: wiederhergestellt: %q", name, b)
+		}
+		return filepath.Join(out, src)
+	}
+	if exists(filepath.Join(restore("eine datei", f.Path), "ordner")) {
+		t.Error("mehr als die gewählte Datei wiederhergestellt")
+	}
+	for name, p := range map[string]string{"alles": restore("alles"), "wurzel": restore("wurzel", "/")} {
+		if l, _ := os.Readlink(filepath.Join(p, "link")); l != "ordner" || !exists(filepath.Join(p, "ordner", "leer")) {
+			t.Errorf("%s: unvollständig wiederhergestellt", name)
+		}
 	}
 }
 

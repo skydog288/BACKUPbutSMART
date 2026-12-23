@@ -345,13 +345,21 @@ func (e *RsyncEngine) Restore(ctx context.Context, r Run) (any, error) {
 	if e.remote() {
 		a = append(a, "-e", e.sshE())
 	}
+	// Der Pfad ab "/./" soll im Ziel landen. openrsync (macOS) kennt diese Markierung nicht und würde den
+	// ganzen Versionspfad anlegen – dort deshalb aus dem Versionsordner heraus mit relativen Pfaden arbeiten.
+	dir, prefix := "", root+"/."
+	if !e.remote() {
+		dir, prefix = root, "."
+	} else if v, _ := e.sh(ctx, "rsync --version"); strings.Contains(v, "openrsync") {
+		a = append(a, "--rsync-path=cd "+shq(root)+" && rsync")
+		prefix = "."
+	}
 	for _, it := range items {
-		it = path.Clean("/" + it)
-		a = append(a, e.dest(root+"/."+it))
+		a = append(a, e.dest(prefix+path.Clean("/"+it)))
 	}
 	a = append(a, strings.TrimRight(target, "/")+"/")
 	e.rep.Logf("Stelle Version %s nach %s wieder her …", snap, target)
-	code, _ := runStream(ctx, nil, func(isErr bool, line string) {
+	code, _ := runStreamIn(ctx, dir, nil, func(isErr bool, line string) {
 		if strings.TrimSpace(line) != "" {
 			e.rep.Raw(line + "\n")
 		}

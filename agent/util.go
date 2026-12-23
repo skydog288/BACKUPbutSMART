@@ -57,7 +57,13 @@ func runCmd(ctx context.Context, env []string, name string, args ...string) (str
 
 // runStream führt ein Programm aus und ruft für jede Zeile onLine auf.
 func runStream(ctx context.Context, env []string, onLine func(stderr bool, line string), name string, args ...string) (int, error) {
+	return runStreamIn(ctx, "", env, onLine, name, args...)
+}
+
+// runStreamIn wie runStream, aber mit dir als Arbeitsordner.
+func runStreamIn(ctx context.Context, dir string, env []string, onLine func(stderr bool, line string), name string, args ...string) (int, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
 	cmd.Env = append(childEnv(), env...)
 	hideWindow(cmd)
 	gentleCancel(cmd)
